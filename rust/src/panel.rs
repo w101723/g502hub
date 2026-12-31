@@ -933,7 +933,7 @@ declare_class!(
                 }
 
                 outer_path.setLineWidth(1.0);
-                PopoverPanel::color_card_line().setStroke();
+                openlogi::line().setStroke();
                 outer_path.stroke();
             }
         }
