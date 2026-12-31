@@ -419,11 +419,9 @@ declare_class!(
             let labels = self.ivars().labels.borrow();
 
             unsafe {
-                // 1. G HUB 原生深空炭黑画布底板 (#131417) 与精致微光切角微边框 (#26292E)
                 let bg_path =
                     NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 10.0, 10.0);
-                let bg_color =
-                    openlogi::page();
+                let bg_color = openlogi::page();
                 bg_color.setFill();
                 bg_path.fill();
 
@@ -564,15 +562,21 @@ impl G502MouseCanvas {
             }
         }
 
-        // 2. 检查鼠标机身上的精确发光圆点热区 (半径 18pt)
+        // Adjacent hit circles overlap in the compact macro canvas. Pick the
+        // nearest center so a direct click never activates its neighbour.
+        let mut nearest = None;
+        let mut best = 18.0 * 18.0;
         for z in zones {
-            let hx = ox + z.hotspot.0 * dw;
-            let hy = oy + z.hotspot.1 * dh;
-            let dist_sq =
-                (local_pt.x - hx) * (local_pt.x - hx) + (local_pt.y - hy) * (local_pt.y - hy);
-            if dist_sq <= 18.0 * 18.0 {
-                return Some(z.key);
+            let dx = local_pt.x - (ox + z.hotspot.0 * dw);
+            let dy = local_pt.y - (oy + z.hotspot.1 * dh);
+            let distance = dx * dx + dy * dy;
+            if distance <= best {
+                best = distance;
+                nearest = Some(z.key);
             }
+        }
+        if nearest.is_some() {
+            return nearest;
         }
 
         // 3. 检查兼容性多边形区域 (Ray casting)
@@ -788,6 +792,30 @@ mod tests {
         assert!(point_in_polygon(2.0, 1.0, &triangle));
         assert!(!point_in_polygon(2.0, 5.0, &triangle));
         assert!(!point_in_polygon(0.0, 3.0, &triangle));
+    }
+
+    #[test]
+    fn every_visible_hotspot_and_label_selects_its_own_action() {
+        for (w, h, tab, mode, zones) in [
+            (504., 502., 3, CanvasMode::Top, TOP_KEY_ZONES),
+            (504., 502., 3, CanvasMode::Side, SIDE_KEY_ZONES),
+            (832., 182., 2, CanvasMode::Top, TOP_KEY_ZONES),
+            (832., 182., 2, CanvasMode::Side, SIDE_KEY_ZONES),
+            (832., 224., 1, CanvasMode::Top, LIGHTING_ZONES),
+        ] {
+            let (dw, dh, ox, oy) = calc_viewport(w, h, mode);
+            for z in zones {
+                let badge = G502MouseCanvas::badge_rect_for_zone(w, dw, dh, ox, oy, z);
+                assert!(badge.origin.x >= 0. && badge.origin.x + badge.size.width <= w);
+                assert!(badge.origin.y >= 0. && badge.origin.y + badge.size.height <= h);
+                for point in [
+                    NSPoint::new(ox + z.hotspot.0 * dw, oy + z.hotspot.1 * dh),
+                    NSPoint::new(badge.origin.x + badge.size.width/2., badge.origin.y + badge.size.height/2.),
+                ] {
+                    assert_eq!(G502MouseCanvas::resolve_hit(mode, w, h, point, tab), Some(z.key));
+                }
+            }
+        }
     }
 
     #[test]

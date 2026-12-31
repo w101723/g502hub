@@ -76,6 +76,7 @@ pub(crate) fn line() -> Retained<NSColor> { rgb(theme().border, 1.) }
 pub(crate) fn text() -> Retained<NSColor> { rgb(theme().text, 1.) }
 pub(crate) fn muted() -> Retained<NSColor> { rgb(theme().muted, 1.) }
 pub(crate) fn accent() -> Retained<NSColor> { rgb(theme().primary, 1.) }
+pub(super) fn selected_row() -> Retained<NSColor> { rgb(theme().text, 0.12) }
 pub(crate) fn tint(alpha: f64) -> Retained<NSColor> { rgb(theme().selected, alpha) }
 
 pub(super) fn frame(x: f64, y: f64, w: f64, h: f64) -> NSRect {
@@ -116,7 +117,9 @@ unsafe fn route(parent: &NSView, target: &PanelDispatcher, rect: NSRect, title: 
 }
 
 pub(super) struct Workspace {
-    pub home: Retained<NSView>,
+    home: Retained<NSView>,
+    card: Retained<NSButton>,
+    back: Retained<NSButton>,
     pub detail: Retained<NSView>,
     pub drawer: Retained<NSBox>,
     pub stack: Retained<NSStackView>,
@@ -152,20 +155,21 @@ impl Workspace {
         for page in [&home, &detail] {
             block(page, frame(0., BODY+STATUS, WIDTH, 1.), &line(), 0.);
         }
-        label(&home, frame(54., 621., 200., 25.), "G502Hub", 18., true);
-        label(&home, frame(20., 550., 300., 32.), "我的设备", 22., true);
+        label(&home, frame(54., 621., 100., 25.), "设备", 18., true);
+        label(&home, frame(101., 620., 160., 21.), "1 台设备", 12., false);
+        label(&home, frame(894., 620., 95., 23.), "G502Hub", 14., true);
         // Single supported model. The entire device card is a keyboard-accessible button.
-        block(&home, frame(20., 239., 376., 296.), &surface(), 12.);
-        let home_dot = block(&home, frame(38., 504., 8., 8.), &muted(), 4.);
-        let home_link = label(&home, frame(53., 496., 180., 20.), "未连接", 12., false);
-        let home_charge = label(&home, frame(258., 496., 120., 20.), "", 12., false);
+        block(&home, frame(20., 296., 376., 296.), &surface(), 12.);
+        let home_dot = block(&home, frame(38., 561., 8., 8.), &muted(), 4.);
+        let home_link = label(&home, frame(53., 553., 180., 20.), "未连接", 12., false);
+        let home_charge = label(&home, frame(258., 553., 120., 20.), "", 12., false);
         home_charge.setAlignment(NSTextAlignment::Right);
-        let photo = NSImageView::initWithFrame(mtm.alloc(), frame(112., 296., 192., 196.));
+        let photo = NSImageView::initWithFrame(mtm.alloc(), frame(112., 353., 192., 196.));
         crate::mouse_canvas::with_top_image(|image| photo.setImage(Some(image)));
         home.addSubview(&photo);
-        label(&home, frame(36., 256., 295., 24.), "G502 LIGHTSPEED", 16., true);
-        label(&home, frame(355., 255., 22., 28.), "›", 21., false);
-        let card = route(&home, target, frame(20.,239.,376.,296.), "打开 G502 LIGHTSPEED", 3);
+        label(&home, frame(36., 313., 295., 24.), "G502 LIGHTSPEED", 16., true);
+        label(&home, frame(355., 312., 22., 28.), "›", 21., false);
+        let card = route(&home, target, frame(20.,296.,376.,296.), "打开 G502 LIGHTSPEED", 3);
         let _: () = msg_send![&*card, setTransparent: true];
 
         let back = route(&detail, target, frame(40., 620., 34., 32.), "返回设备列表", -1);
@@ -193,7 +197,7 @@ impl Workspace {
             ("square.grid.2x2","应用配置", 4), ("memorychip","板载内存", 5),
         ].into_iter().enumerate() {
             let row = G502NavRow::new(frame(12.,BODY-50.-position as f64*42.,RAIL-24.,38.),
-                tag, title, tinted_symbol(symbol,16.,&muted()), tinted_symbol(symbol,16.,&accent()));
+                tag, title, tinted_symbol(symbol,16.,&muted()), tinted_symbol(symbol,16.,&text()));
             detail.addSubview(&row);
             nav.push(row);
         }
@@ -224,7 +228,7 @@ impl Workspace {
         let summary_text = label(&summary,frame(78.,30.,560.,23.),"",13.,false);
         let shortcut = route(&summary,target,frame(624.,42.,136.,34.),"",3);
         shortcut.setBordered(true);
-        Self { home, detail, drawer, stack, canvas, angles, nav, battery, battery_icon, mode,
+        Self { home, card, back, detail, drawer, stack, canvas, angles, nav, battery, battery_icon, mode,
             connection, dot, rate, dpi, home_link, home_charge, home_dot,
             summary, summary_title, summary_text, summary_icon, shortcut }
     }
@@ -233,6 +237,15 @@ impl Workspace {
         self.home_link.setStringValue(&NSString::from_str(link));
         self.home_charge.setStringValue(&NSString::from_str(charge));
         self.home_dot.setFillColor(dot);
+    }
+
+    // Use real target/action dispatch for the two navigation controls in snapshot mode.
+    pub(super) unsafe fn check_navigation(&self) {
+        let nil = std::ptr::null_mut::<objc2::runtime::AnyObject>();
+        let _: () = msg_send![&*self.card, performClick: nil];
+        assert!(self.home.isHidden() && !self.detail.isHidden() && !self.canvas.isHidden());
+        let _: () = msg_send![&*self.back, performClick: nil];
+        assert!(!self.home.isHidden() && self.detail.isHidden());
     }
 
     pub(super) fn show_home(&self) {

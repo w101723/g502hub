@@ -323,7 +323,7 @@ declare_class!(
                 if sel {
                     let path =
                         NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 8.0, 8.0);
-                    openlogi::tint(0.14).setFill();
+                    openlogi::selected_row().setFill();
                     path.fill();
                 } else if hov {
                     let path =
@@ -2491,6 +2491,12 @@ impl PopoverPanel {
         SNAPSHOT_AT.store(now_ms(), Ordering::SeqCst);
         if stage == 0 {
             Self::take_snapshot(&format!("{dir}/home.png"));
+            HOLDER.with(|cell| {
+                let holder = cell.borrow();
+                let h = holder.as_ref().expect("snapshot panel");
+                unsafe { h.workspace.check_navigation(); }
+                assert_eq!(h.current_tab.get(), 3);
+            });
         } else {
             Self::take_snapshot(&format!("{dir}/tab{}.png", stage-1));
         }
