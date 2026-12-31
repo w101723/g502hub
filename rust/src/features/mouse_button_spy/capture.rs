@@ -102,7 +102,7 @@ pub fn restore(dev: &G502Device) -> Result<(), HidppError> {
     reconcile(dev, 0)
 }
 
-pub fn reconcile(dev: &G502Device, mask: u16) -> Result<(), HidppError> {
+fn reconcile(dev: &G502Device, mask: u16) -> Result<(), HidppError> {
     let id = identity(dev)?;
     let path = backup(id);
     let saved: Option<Journal> = match std::fs::read(&path) {
@@ -151,38 +151,8 @@ pub fn reconcile(dev: &G502Device, mask: u16) -> Result<(), HidppError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    const BASE: Map = [1,2,3,4,5,0,0,0,0,6,7,0,0,0,0,0];
-
-    #[test]
-    fn protects_primary_and_swaps_tilts() {
-        assert_eq!(target(BASE, 7), BASE);
-        assert_eq!(target(BASE, 1 << 9)[9..11], [6, 0]);
-        assert_eq!(target(BASE, 1 << 10)[9..11], [0, 7]);
-        assert_eq!(target(BASE, 1 << 3)[..5], [1,2,3,0,5]);
-        assert_eq!(target(BASE, 0), BASE);
-    }
-
-    #[test]
-    fn recovery_rejects_foreign_or_modified_tables() {
-        let j = Journal { unit: 5, original: BASE, before: target(BASE, 8), after: target(BASE, 16) };
-        assert!(j.accepts(5, j.before) && j.accepts(5, j.after) && j.accepts(5, BASE));
-        assert!(!j.accepts(6, j.after));
-        assert!(!j.accepts(5, target(BASE, 24)));
-        assert!(!valid(&[0;16]));
-    }
-
-    #[test]
-    fn checks_device_before_writing() {
-        let mut report = [0; 20];
-        report[8] = 42;
-        report[11..15].copy_from_slice(&[0x40,0x7f,0xc0,0x8d]);
-        assert_eq!(unit(&report).unwrap(), 42);
-        report[12] = 0x9f;
-        assert!(unit(&report).is_err());
-        assert!(unit(&report[..5]).is_err());
-    }
+pub fn set_test_mask(mask: u16) {
+    OWNED.store(mask, Ordering::Release);
 }
 
 pub fn active() -> bool {
@@ -219,7 +189,66 @@ pub fn sync(dev: &G502Device, cfg: &config::Config) -> Result<(), HidppError> {
             reset();
             return Err(invalid("请先进入主机模式"));
         }
-        super::start(dev)?;
+        if let Err(e) = super::start(dev) {
+            reset();
+            restore(dev)?;
+            return Err(e);
+        }
     }
-    reconcile(dev, mask)
+    let result = reconcile(dev, mask);
+    if result.is_err() {
+        reset();
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const BASE: Map = [1,2,3,4,5,0,0,0,0,6,7,0,0,0,0,0];
+
+    #[test]
+    fn all_binding_combinations_preserve_unbound_slots() {
+        let map: Map = [1,2,3,4,5,6,7,8,9,10,11,0,0,0,0,0];
+        for bits in 0u16..256 {
+            let mask = bits << 3;
+            let out = target(map, mask);
+            assert_eq!(out[..3], map[..3]);
+            assert_eq!(out[11..], map[11..]);
+            for (i, slot) in [3usize,4,5,6,7,8,10,9].into_iter().enumerate() {
+                let expected = if bits & (1 << i) == 0 { map[slot] } else { 0 };
+                assert_eq!(out[slot], expected);
+            }
+            assert_eq!(target(out, mask), out);
+        }
+    }
+
+    #[test]
+    fn protects_primary_and_swaps_tilts() {
+        assert_eq!(target(BASE, 7), BASE);
+        assert_eq!(target(BASE, 1 << 9)[9..11], [6, 0]);
+        assert_eq!(target(BASE, 1 << 10)[9..11], [0, 7]);
+        assert_eq!(target(BASE, 1 << 3)[..5], [1,2,3,0,5]);
+        assert_eq!(target(BASE, 0), BASE);
+    }
+
+    #[test]
+    fn recovery_rejects_foreign_or_modified_tables() {
+        let j = Journal { unit: 5, original: BASE, before: target(BASE, 8), after: target(BASE, 16) };
+        assert!(j.accepts(5, j.before) && j.accepts(5, j.after) && j.accepts(5, BASE));
+        assert!(!j.accepts(6, j.after));
+        assert!(!j.accepts(5, target(BASE, 24)));
+        assert!(!valid(&[0;16]));
+    }
+
+    #[test]
+    fn checks_device_before_writing() {
+        let mut report = [0; 20];
+        report[8] = 42;
+        report[11..15].copy_from_slice(&[0x40,0x7f,0xc0,0x8d]);
+        assert_eq!(unit(&report).unwrap(), 42);
+        report[12] = 0x9f;
+        assert!(unit(&report).is_err());
+        assert!(unit(&report[..5]).is_err());
+    }
 }

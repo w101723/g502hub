@@ -904,6 +904,15 @@ impl Core {
             ("macro", "toggle") => {
                 crate::macro_engine::mlog("菜单/面板操作:切换宏引擎");
                 if self.tap.is_running() {
+                    if capture::active() {
+                        let result = crate::device::get_conn(0).and_then(|dev| {
+                            controller::with_device_lock(|| capture::restore(&dev))
+                        });
+                        if let Err(e) = result {
+                            self.notify(&format!("无法恢复按键，请重启鼠标后重试: {e}"));
+                            return;
+                        }
+                    }
                     self.tap.stop();
                     let _ = config::update(|cfg| {
                         cfg.macro_engine_enabled = false;
@@ -975,7 +984,6 @@ impl Core {
                 } else {
                     crate::features::mouse_button_spy::stop_local();
                 }
-
             }
             _ => {}
         }
@@ -1268,7 +1276,7 @@ fn poll_loop(state: Arc<Mutex<State>>, led_sync_pending: Arc<AtomicBool>) {
         });
 
         if !should_invalidate {
-            if let Some(dev) = active.as_ref() {
+            if let Some(dev) = active.as_ref().filter(|_| battery_failures == 0) {
                 let was_active = capture::active();
                 let result = controller::with_device_lock(|| {
                     if QUIT.load(Ordering::Acquire) {

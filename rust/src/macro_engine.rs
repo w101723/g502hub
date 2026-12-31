@@ -1920,7 +1920,7 @@ fn queue_binding(key: &str) -> bool {
     let now = std::time::Instant::now();
     let exclusive = get_gkey_by_id(key)
         .is_some_and(|k| crate::features::mouse_button_spy::capture::owns(k.default_btn));
-    if let Some(mut last_map_guard) = LAST_TRIGGER.lock().ok().filter(|_| !exclusive) {
+    if let Some(mut last_map_guard) = (!exclusive).then(|| LAST_TRIGGER.lock().ok()).flatten() {
         let map = last_map_guard.get_or_insert_with(std::collections::HashMap::new);
         if let Some(last_time) = map.get(key) {
             let elapsed = now.duration_since(*last_time);
@@ -2474,6 +2474,13 @@ mod tests {
         }
         assert!(queue_binding("mouse3"));
         assert!(rx.try_recv().is_ok(), "超出防抖窗口后应正常接收下一次触发");
+
+        // Exclusive Spy reports are edges, not duplicate CGEventTap callbacks.
+        crate::features::mouse_button_spy::capture::set_test_mask(1 << 3);
+        assert!(queue_binding("mouse3"));
+        assert!(queue_binding("mouse3"));
+        crate::features::mouse_button_spy::capture::reset();
+        assert_eq!(rx.try_iter().count(), 2);
 
         // 清理测试资源
         *PLAYBACK_TX.write().unwrap() = None;
