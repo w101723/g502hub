@@ -1024,6 +1024,16 @@ declare_class!(
     impl DeclaredClass for PanelDispatcher {}
 
     unsafe impl PanelDispatcher {
+        #[method(g502Activated:)]
+        fn activated(&self, _notification: Option<&objc2_foundation::NSNotification>) {
+            publish_frontmost();
+        }
+
+        #[method(g502Wake:)]
+        fn did_wake(&self, _notification: Option<&objc2_foundation::NSNotification>) {
+            crate::menubar::wake();
+        }
+
         #[method(onSidebarTabClicked:)]
         fn on_sidebar_tab_clicked(&self, sender: Option<&NSButton>) {
             PopoverPanel::save_active_editor();
@@ -1436,6 +1446,18 @@ impl PopoverPanel {
         }
 
         let dispatcher: Retained<PanelDispatcher> = unsafe { msg_send_id![mtm.alloc(), init] };
+        unsafe {
+            let ws: *mut objc2::runtime::AnyObject = msg_send![objc2::class!(NSWorkspace), sharedWorkspace];
+            let center: *mut objc2::runtime::AnyObject = msg_send![ws, notificationCenter];
+            let nil = std::ptr::null_mut::<objc2::runtime::AnyObject>();
+            let _: () = msg_send![center, addObserver: &*dispatcher, selector: sel!(g502Wake:),
+                name: &*NSString::from_str("NSWorkspaceDidWakeNotification"), object: nil];
+            if crate::config::load().is_ok_and(|c| !c.applications.is_empty()) {
+                let _: () = msg_send![center, addObserver: &*dispatcher, selector: sel!(g502Activated:),
+                    name: &*NSString::from_str("NSWorkspaceDidActivateApplicationNotification"), object: nil];
+                publish_frontmost();
+            }
+        }
 
         // 主窗口底板 #F6F6F8 + 12pt 圆角 + 细边框
         let main_box = unsafe { NSBox::new(mtm) };
@@ -4101,5 +4123,17 @@ mod tests {
         assert_eq!(hsv_to_rgb(240.0, 1.0, 1.0), [0, 0, 255]);
         assert_eq!(hsv_to_rgb(60.0, 1.0, 1.0), [255, 255, 0]);
         assert_eq!(hsv_to_rgb(0.0, 0.0, 0.5), [128, 128, 128]);
+    }
+}
+
+// Called on the AppKit thread. Only the bundle ID crosses to the action queue.
+fn publish_frontmost() {
+    unsafe {
+        let ws: *mut objc2::runtime::AnyObject = msg_send![objc2::class!(NSWorkspace), sharedWorkspace];
+        let app: *mut objc2::runtime::AnyObject = msg_send![ws, frontmostApplication];
+        if app.is_null() { return; }
+        let id: *mut NSString = msg_send![app, bundleIdentifier];
+        let bundle = id.as_ref().map(|s| s.to_string()).unwrap_or_default();
+        crate::menubar::dispatch_menu_action(&format!("foreground:{bundle}"));
     }
 }

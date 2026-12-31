@@ -2440,6 +2440,7 @@ mod tests {
 
     #[test]
     fn test_queue_binding_cross_channel_deduplication() {
+        let _guard = crate::features::mouse_button_spy::capture::TEST_LOCK.lock().unwrap();
         let (tx, rx) = mpsc::channel::<(String, Vec<Action>)>();
         *PLAYBACK_TX.write().unwrap() = Some(tx);
 

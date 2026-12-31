@@ -250,7 +250,7 @@ impl G502Device {
             0x00,
             &[(feature_id >> 8) as u8, feature_id as u8, 0x00],
         )?;
-        let index = resp[4];
+        let index = *resp.get(4).ok_or_else(|| HidppError::Invalid("Feature 响应过短".into()))?;
         if index == 0 {
             return Err(HidppError::Rejected {
                 code: 0x0A,

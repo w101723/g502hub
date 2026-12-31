@@ -8,6 +8,8 @@ use std::path::PathBuf;
 
 type Map = [u8; 16];
 const SET_MAPPING: u8 = 4;
+#[cfg(test)]
+pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static OWNED: AtomicU16 = AtomicU16::new(0);
 
 pub fn owns(button: u32) -> bool {
@@ -190,6 +192,13 @@ pub fn sync(dev: &G502Device, cfg: &config::Config) -> Result<(), HidppError> {
             }
         }
     }
+    // Avoid re-reading five features on every battery refresh. Always
+    // reconcile changed bindings and re-check stable ownership once a minute.
+    static CHECK: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    if mask != 0 && mask == OWNED.load(Ordering::Acquire)
+        && CHECK.lock().is_ok_and(|t| t.is_some_and(|last| last.elapsed().as_secs() < 60)) {
+        return Ok(());
+    }
     if mask == 0 && !pending() {
         return Ok(());
     }
@@ -205,6 +214,9 @@ pub fn sync(dev: &G502Device, cfg: &config::Config) -> Result<(), HidppError> {
         }
     }
     let result = reconcile(dev, mask);
+    if result.is_ok() {
+        if let Ok(mut last) = CHECK.lock() { *last = Some(std::time::Instant::now()); }
+    }
     if result.is_err() {
         reset();
     }

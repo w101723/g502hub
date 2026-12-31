@@ -1,4 +1,7 @@
+mod applications;
+mod usb_watch;
 mod config;
+mod replay;
 mod controller;
 mod device;
 mod features;
@@ -29,6 +32,10 @@ struct Cli {
 enum Cmd {
     /// 设备/电量/DPI 总览
     Status,
+    /// 仅采集设备参数的只读 HID++ 报文（不会覆盖已有文件）
+    Record { path: std::path::PathBuf },
+    /// 离线核对已采集报文
+    Replay { path: std::path::PathBuf },
     /// 查询或设置 USB 报告率 (125/250/500/1000 Hz)
     Rate { hz: Option<u16> },
     /// 列出板载配置或切换至已启用的槽位
@@ -525,13 +532,16 @@ fn chrono_like_now() -> String {
 }
 
 fn main() -> Result<()> {
-    hidpp::init_shared_api()?;
     let cli = Cli::parse();
+    if let Some(Cmd::Replay { path }) = &cli.cmd { return replay::run(path); }
+    hidpp::init_shared_api()?;
     if ghub_agent_running() {
         eprintln!("⚠️  G HUB 正在运行,如遇设备无响应请先完全退出 G HUB\n");
     }
     let r: Result<()> = match &cli.cmd {
         None | Some(Cmd::Menubar) => menubar::run(),
+        Some(Cmd::Record { path }) => with_device(|dev| replay::record(dev,path)),
+        Some(Cmd::Replay { .. }) => unreachable!(),
         Some(Cmd::Status) => cmd_status(),
         Some(Cmd::Rate { hz }) => with_device(|dev| {
             let current = features::rate::access(dev, *hz)?;

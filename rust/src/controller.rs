@@ -467,11 +467,11 @@ pub fn temporary_dpi(target: Option<u16>) -> Result<(), HidppError> {
     with_device_lock(|| {
         let mut state = TEMP_DPI.lock().map_err(|_| HidppError::Io("临时 DPI 锁失败".into()))?;
         if state.is_none() && target.is_none() { return Ok(()); }
-        let previous = state.take();
         let dev = crate::device::get_conn(0)?;
         if !matches!(get_onboard_mode(&dev), Some(Ok(OnboardMode::Host))) { return Ok(()); }
         let dpi = Dpi::new(&dev)?;
         let current = dpi.get_dpi()?;
+        let previous = state.take();
         if let Some(value) = target {
             *state = Some((dev.interface_identity(),current,value));
             dpi.set_dpi(value)?;

@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "source": "synthetic",
+  "reads": [
+    {
+      "feature": 33024,
+      "function": 2,
+      "response": [
+        16,
+        1,
+        5,
+        37,
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "feature": 8705,
+      "function": 2,
+      "response": [
+        16,
+        1,
+        6,
+        37,
+        0,
+        6,
+        64
+      ]
+    },
+    {
+      "feature": 32864,
+      "function": 0,
+      "response": [
+        16,
+        1,
+        7,
+        5,
+        139,
+        0,
+        0
+      ]
+    },
+    {
+      "feature": 32864,
+      "function": 1,
+      "response": [
+        16,
+        1,
+        7,
+        21,
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "feature": 33040,
+      "function": 0,
+      "response": [
+        16,
+        1,
+        8,
+        5,
+        11,
+        0,
+        0
+      ]
+    },
+    {
+      "feature": 33040,
+      "function": 3,
+      "response": [
+        17,
+        1,
+        8,
+        53,
+        1,
+        2,
+        3,
+        4,
+        5,
+        0,
+        0,
+        0,
+        0,
+        6,
+        7,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "expected": {
+    "mode": 2,
+    "dpi": 1600,
+    "interval_ms": 2,
+    "slots": 11,
+    "map": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      0,
+      0,
+      0,
+      0,
+      6,
+      7
+    ]
+  }
+}

@@ -14,8 +14,7 @@ G502 LIGHTSPEED 的轻量管理工具,替代臃肿的 Logitech G HUB。
 | 配置档 Profile | 多组 DPI+灯效一键切换(默认无配置档,可在 config.json 自行添加) | 无需 |
 | 侧键宏 | 控制中心提供可悬停/点击的原生矢量 G502 按键图；配置 G4–G11 的快捷键、按键序列与 Unicode 文字。G9 默认是机身电量灯设备动作 | 需辅助功能(授权列表里显示为 g502hub) |
 
-连接方式自动适配:LIGHTSPEED 接收器(0xC539)与 USB 有线直连。USB 接口每 2 秒进行一次无设备通信的存在检查，拔出后快速显示离线；重新插入后自动恢复连接、Host 模式和期望 DPI。
-在线时每 5 秒刷新一次电池/充电状态，确保仅供电线、不枚举有线 HID 的情况下也能及时显示闪电；接收器仍在但鼠标休眠时按 10 秒退避重试。
+优先使用 G502 LIGHTSPEED 有线接口（0xC08D），无线接收器按设备型号识别槽位。IOKit USB 插拔和 macOS 唤醒通知可提前触发检查。默认每 5 秒刷新电量，收到 0x1001 电池事件后按事件刷新并保留 5–60 秒的定时检查。
 
 ## 使用
 
@@ -111,6 +110,76 @@ rust/target/release/g502hub menubar
 - 真机验收建议先只绑定 G4，检查单击仅触发一次、快速双击触发两次、G5 保持前进功能。再检查 G10/G11 方向、断线重连、关闭接管和退出后的原生功能。
 
 首次安装后必须在 **系统设置 → 隐私与安全性 → 辅助功能** 中允许最终签名的 `g502hub.app`;旧的 zcode/裸二进制授权不再使用。安装脚本使用稳定的 designated requirement，后续重建不会因 ad-hoc `cdhash` 变化反复丢失授权。
+
+### 高级按键和按应用切换
+
+控制中心的报告率分段按钮会显示设备读回值。在主机模式下可选择设备支持的 125、250、500、1000 Hz，未读到状态时按钮不可用。更改会保存到 `rate_hz`。板载模式只能读取报告率。
+
+以下是一个完整的最小配置示例。已有配置请合并相应字段，保留自己的灯效、宏和 DPI。编辑前退出菜单栏应用，保存后重新启动。首次启用时先确认普通按键映射和恢复正常。
+
+```json
+{
+  "desired_mode": "host",
+  "desired_dpi": 1600,
+  "rate_hz": 500,
+  "macro_engine_enabled": true,
+  "hardware_capture": true,
+  "macros": {
+    "mouse3": {"actions": [{"keys": "cmd+bracket_left"}]},
+    "mouse4": {"actions": [{"keys": "cmd+bracket_right"}]},
+    "mouse8": {"actions": [{"device_action": "battery_level"}]}
+  },
+  "buttons": {
+    "mouse3": {"shifted": [{"keys": "cmd+c"}]},
+    "mouse4": {"shifted": [{"keys": "cmd+v"}]},
+    "mouse5": {"dpi_shift": 800},
+    "mouse6": {"g_shift": true},
+    "mouse7": {"hold_keys": "space"},
+    "mouse8": {"long_ms": 600, "long_press": [{"keys": "cmd+shift+4"}]}
+  },
+  "applications": {"com.googlecode.iterm2": "terminal"},
+  "profiles": {
+    "terminal": {
+      "active_dpi": 1200,
+      "rate_hz": 250,
+      "macros": {
+        "mouse3": {"actions": [{"keys": "cmd+shift+bracket_left"}]},
+        "mouse4": {"actions": [{"keys": "cmd+shift+bracket_right"}]}
+      }
+    }
+  }
+}
+```
+
+- G4–G11 分别对应 `mouse3`–`mouse10`。高级规则需要主机模式、宏引擎、辅助功能权限和硬件按键接管生效。
+- 示例中 G6 按住降至 800 DPI，松开恢复。按住 G7 时，G4/G5 执行复制和粘贴。G8 按住空格，G9 短按显示电量，长按截图。长按动作达到阈值即执行，松开不会再触发短按。
+- 同一键的 `dpi_shift`、`g_shift`、`hold_keys`、`long_press` 四选一。使用 `shifted` 的键还要有基础绑定。长按阈值默认 600 ms，范围 150–5000 ms。一次只保持一个临时 DPI 和一个按住型快捷键。
+- 应用按 macOS Bundle ID 匹配。配置档可以覆盖 `macros`、`active_dpi`、`rate_hz` 和主灯区 `led`。离开应用后恢复默认配置。控制中心编辑的是全局绑定，高级规则请在 JSON 中配置。
+
+### 报告率、板载槽位和离线回放
+
+以下命令使用编译后的 `rust/target/release/g502hub`。操作设备时请退出常驻程序以避免竞争。
+
+```bash
+g502hub rate                # 查看当前报告率和可写档位
+g502hub rate 500            # 仅主机模式，设置并读回
+g502hub slots               # 查看板载目录，星号表示当前槽位
+g502hub onboard onboard     # 切换到板载模式
+g502hub slots 2             # 只允许选择已启用的槽位，不写配置扇区
+g502hub onboard host        # 返回主机模式
+g502hub record sample.json  # 只读采集，不覆盖已有文件
+g502hub replay sample.json  # 离线回放，不打开 HID 设备
+g502hub replay rust/src/synthetic.json
+```
+
+记录包含模式、DPI、报告周期、按键数量和映射的六条响应。样本不采集设备序列号、实际按键输入或宏内容。`synthetic.json` 是合成样本，不代表真机测试。回放只检查读取和解析，无法验证写入、物理按键触发或休眠恢复。
+
+### 真机验收
+
+1. 先保持接管关闭，分别用接收器和 USB 测试设备识别，确认键盘和其他鼠标不会被选中。
+2. 启用接管后分别检查短按、长按、快速连击、组合按键和左右倾斜。按住 G6 时切换应用、断开连接或退出，检查没有遗留临时 DPI 或按键。
+3. 在主机模式验证报告率读回，再切回板载模式检查原始按键和配置档。不要同时运行其他鼠标管理工具。
+4. 测试系统睡眠、唤醒和插拔。只有收到电池电压事件后才延长轮询间隔。用活动监视器分别记录空闲与连续操作时的 CPU 和内存。
 
 ## 安装为开机自启
 

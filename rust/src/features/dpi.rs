@@ -77,15 +77,7 @@ impl<'a> Dpi<'a> {
 
     pub fn get_dpi(&self) -> Result<u16, HidppError> {
         let resp = self.dev.request(self.index, 0x02, &[0x00, 0x00, 0x00])?;
-        let mut dpi = ((resp[5] as u16) << 8) | resp[6] as u16;
-        if dpi == 0 {
-            // 为 0 时取默认 DPI
-            dpi = ((resp[7] as u16) << 8) | resp[8] as u16;
-        }
-        if !(100..=25600).contains(&dpi) {
-            return Err(HidppError::Invalid(format!("DPI 读取异常: {dpi}")));
-        }
-        Ok(dpi)
+        decode(&resp)
     }
 
     /// 设置 DPI，并读回传感器运行值确认。0x2201 f3 是易失写入，
@@ -99,6 +91,7 @@ impl<'a> Dpi<'a> {
         let resp = self
             .dev
             .request(self.index, 0x03, &[0x00, (dpi >> 8) as u8, dpi as u8])?;
+        if resp.len() < 7 { return Err(HidppError::Invalid("DPI 写入响应过短".into())); }
         let echoed = ((resp[5] as u16) << 8) | resp[6] as u16;
         if echoed != 0 && echoed != dpi {
             return Err(HidppError::Invalid(format!(
@@ -114,4 +107,18 @@ impl<'a> Dpi<'a> {
         }
         Ok(actual)
     }
+}
+
+pub(crate) fn decode(resp: &[u8]) -> Result<u16,HidppError> {
+    if resp.len() < 7 { return Err(HidppError::Invalid("DPI 响应过短".into())); }
+    let mut dpi = ((resp[5] as u16) << 8) | resp[6] as u16;
+    if dpi == 0 {
+        if resp.len() < 9 { return Err(HidppError::Invalid("默认 DPI 响应过短".into())); }
+        // 为 0 时取默认 DPI
+        dpi = ((resp[7] as u16) << 8) | resp[8] as u16;
+    }
+    if !(100..=25600).contains(&dpi) {
+        return Err(HidppError::Invalid(format!("DPI 读取异常: {dpi}")));
+    }
+    Ok(dpi)
 }

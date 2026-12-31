@@ -97,3 +97,50 @@ impl Buttons {
 impl Drop for Buttons {
     fn drop(&mut self) { self.cancel(); }
 }
+
+// A combined HID report may contain both the layer key and a lower-numbered
+// action. Process releases first, then the layer press, then other presses.
+pub(super) fn order(events: &mut [(u32,bool)]) {
+    if events.len() < 2 { return; }
+    if let Ok(rules) = RULES.read() {
+        events.sort_by_key(|&(b,down)| {
+            if !down { return 0; }
+            if macros::get_gkey_by_button(b).and_then(|k| rules.get(k.id)).is_some_and(|r| r.g_shift) {
+                1
+            } else { 2 }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shift_and_timeout_edges() {
+        let _guard = super::super::capture::TEST_LOCK.lock().unwrap();
+        let rules: BTreeMap<String,ButtonRule> = serde_json::from_str(
+            r#"{"mouse5":{"g_shift":true},"mouse3":{"shifted":[{"keys":"cmd+c"}]},"mouse8":{"long_ms":600,"long_press":[{"keys":"cmd+w"}]}}"#
+        ).unwrap();
+        configure(&rules);
+        super::super::capture::set_test_mask(0x7f8);
+        let mut edges = [(3,true),(5,true),(6,false)];
+        order(&mut edges);
+        assert_eq!(edges,[(6,false),(5,true),(3,true)]);
+        let mut keys = Buttons::default();
+        assert!(keys.edge(5,true,false));
+        assert!(keys.edge(3,true,false));
+        assert!(keys.edge(5,false,false));
+        assert!(keys.edge(3,false,false));
+        assert!(!keys.edge(3,true,false));
+        assert!(keys.edge(8,true,false));
+        if let Some(Press::Pending { deadline,.. }) = keys.pressed.get_mut(&8) {
+            *deadline = Instant::now();
+        }
+        keys.tick();
+        assert!(matches!(keys.pressed.get(&8), Some(Press::Consumed)));
+        assert!(keys.edge(8,false,false));
+        assert!(keys.pressed.is_empty());
+        configure(&BTreeMap::new());
+        super::super::capture::reset();
+    }
+}

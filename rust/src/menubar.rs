@@ -35,6 +35,15 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::features::mouse_button_spy::capture;
+static WAKE: AtomicBool = AtomicBool::new(false);
+static POLLER: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
+pub fn signal_poll() {
+    if let Some(t) = POLLER.get() { t.unpark(); }
+}
+pub fn wake() {
+    WAKE.store(true, Ordering::Release);
+    if let Some(t) = POLLER.get() { t.unpark(); }
+}
 static QUIT: AtomicBool = AtomicBool::new(false);
 static ACTION_TX: std::sync::OnceLock<mpsc::Sender<String>> = std::sync::OnceLock::new();
 
@@ -315,7 +324,7 @@ impl App {
         crate::panel::PopoverPanel::sync_rate();
         crate::panel::PopoverPanel::sync_status(&battery_str, mode_str, snap.dpi);
 
-        let cfg = config::load().unwrap_or_else(|_| self.cfg.clone());
+        let cfg = crate::applications::current(config::load().unwrap_or_else(|_| self.cfg.clone()));
         let binding_text = |key: &str| {
             cfg.macros
                 .get(key)
@@ -715,6 +724,15 @@ impl Core {
             ("panel", "open") => {
                 crate::panel::PopoverPanel::request_show();
             }
+            ("foreground", bundle) => {
+                match crate::applications::activate(bundle) {
+                    Ok(Some(dpi)) => {
+                        if let Ok(mut st) = self.state.lock() { st.snap.dpi = Some(dpi); }
+                    }
+                    Ok(None) => {}
+                    Err(e) => crate::macro_engine::mlog(&format!("应用配置同步失败: {e}")),
+                }
+            }
             ("temporary-dpi", arg) => {
                 if let Err(e) = controller::temporary_dpi(arg.parse().ok()) {
                     crate::macro_engine::mlog(&format!("临时 DPI: {e}"));
@@ -1010,6 +1028,7 @@ impl Core {
             }
             _ => {}
         }
+        if kind == "macro" || kind == "mode" { signal_poll(); }
         if let Ok(mut st) = self.state.lock() {
             st.dirty = true;
         }
@@ -1168,7 +1187,7 @@ fn keep_online_after_battery_failure(failures: u8, interface_present: bool) -> b
 fn wait_with_interface_watch(dev: &G502Device, seconds: u64) -> bool {
     // 睡眠指定秒数，并在独立的 autoreleasepool 中单次低频检查拓扑变化
     // 避免旧逻辑中每 2 秒高频触发 hid_enumerate 导致的 IOKit HIDElement 堆内存泄漏
-    std::thread::sleep(Duration::from_secs(seconds));
+    std::thread::park_timeout(Duration::from_secs(seconds));
     objc2::rc::autoreleasepool(|_| {
         !matches!(connection_interface_unchanged(dev), Ok(false))
     })
@@ -1176,7 +1195,8 @@ fn wait_with_interface_watch(dev: &G502Device, seconds: u64) -> bool {
 
 /// 电量轮询线程：新连接、系统唤醒或待同步时恢复模式/DPI/RGB。
 fn poll_loop(state: Arc<Mutex<State>>, led_sync_pending: Arc<AtomicBool>) {
-    const SYSTEM_WAKE_GAP: Duration = Duration::from_secs(15);
+    let _ = POLLER.set(std::thread::current());
+    const SYSTEM_WAKE_GAP: Duration = Duration::from_secs(75);
     let mut active: Option<Arc<G502Device>> = None;
     let mut desc = String::new();
     let mut battery_failures = 0u8;
@@ -1185,11 +1205,18 @@ fn poll_loop(state: Arc<Mutex<State>>, led_sync_pending: Arc<AtomicBool>) {
     let mut last_connect_error: Option<String> = None;
     loop {
         let (next_delay, should_invalidate) = objc2::rc::autoreleasepool(|_| {
-            if last_iteration.elapsed() >= SYSTEM_WAKE_GAP {
+            if WAKE.swap(false, Ordering::AcqRel) || last_iteration.elapsed() >= SYSTEM_WAKE_GAP {
+                if active.is_some() {
+                    state_sync_pending = true;
+                    let _ = controller::with_device_lock(|| {
+                        crate::features::mouse_button_spy::stop_local();
+                        Ok(())
+                    });
+                }
                 led_sync_pending.store(true, Ordering::Release);
             }
             last_iteration = Instant::now();
-            let cfg = config::load().unwrap_or_default();
+            let cfg = crate::applications::current(config::load().unwrap_or_default());
             let delay;
             let mut invalidate = false;
 
@@ -1197,7 +1224,9 @@ fn poll_loop(state: Arc<Mutex<State>>, led_sync_pending: Arc<AtomicBool>) {
                 match read_battery(&dev) {
                     Ok(battery) => {
                         battery_failures = 0;
-                        delay = 5;
+                        delay = if crate::features::mouse_button_spy::battery_events() && !state_sync_pending {
+                            cfg.battery_poll_seconds.clamp(5, 60)
+                        } else { 5 };
                         publish_battery(&state, desc.clone(), battery.clone());
                         if state_sync_pending {
                             match controller::apply_desired_all(&dev, &cfg) {
@@ -1217,7 +1246,7 @@ fn poll_loop(state: Arc<Mutex<State>>, led_sync_pending: Arc<AtomicBool>) {
                         }
                         let pending = led_sync_pending.load(Ordering::Acquire);
                         if !state_sync_pending && cfg.desired_mode == DesiredMode::Host && pending {
-                            let latest = config::load().unwrap_or(cfg);
+                            let latest = config::load().map(crate::applications::current).unwrap_or(cfg);
                             match controller::apply_desired_led(&dev, &latest) {
                                 Ok(()) => {
                                     led_sync_pending.store(false, Ordering::Release);
@@ -1252,6 +1281,11 @@ fn poll_loop(state: Arc<Mutex<State>>, led_sync_pending: Arc<AtomicBool>) {
                 match crate::device::get_conn(0).and_then(|dev| {
                     let device_desc = crate::device::describe(&dev);
                     let battery = read_battery(&dev)?;
+                    if !cfg.applications.is_empty() {
+                        let dpi = Dpi::new(&dev).and_then(|d| d.get_dpi()).ok();
+                        let hz = crate::features::rate::access(&dev, None).unwrap_or(0);
+                        crate::applications::remember(dpi, hz);
+                    }
                     let applied = controller::apply_desired_all(&dev, &cfg);
                     let (applied, led_synced) = match applied {
                         Ok(value) => (Some(value.0), value.1),
@@ -1305,7 +1339,7 @@ fn poll_loop(state: Arc<Mutex<State>>, led_sync_pending: Arc<AtomicBool>) {
                     if QUIT.load(Ordering::Acquire) {
                         return Ok(());
                     }
-                    let cfg = config::load().unwrap_or_default();
+                    let cfg = crate::applications::current(config::load().unwrap_or_default());
                     capture::sync(dev, &cfg)
                 });
                 if let Err(e) = result {
@@ -1332,7 +1366,7 @@ fn poll_loop(state: Arc<Mutex<State>>, led_sync_pending: Arc<AtomicBool>) {
                 publish_offline(&state, "G502 USB 连接已变化，正在重新连接".into());
             }
         } else {
-            std::thread::sleep(Duration::from_secs(next_delay));
+            std::thread::park_timeout(Duration::from_secs(next_delay));
         }
     }
 }
@@ -1527,6 +1561,7 @@ pub fn run() -> Result<()> {
 
     // 初始化控制中心浮窗
     crate::panel::PopoverPanel::init(mtm);
+    crate::usb_watch::install();
 
     // 调试辅助: G502HUB_AUTO_SHOW=1 时启动即打开控制中心 (用于自动化截图验证)
     if std::env::var("G502HUB_AUTO_SHOW").is_ok() {

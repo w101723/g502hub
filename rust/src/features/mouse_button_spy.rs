@@ -66,6 +66,10 @@ fn button_count(dev: &G502Device, feature_index: u8) -> Result<u8, HidppError> {
 
 fn button_map(dev: &G502Device, feature_index: u8) -> Result<[u8; MAX_BUTTONS], HidppError> {
     let resp = dev.request_long(feature_index, FUNCTION_GET_BUTTON_MAP, &[])?;
+    decode_map(&resp)
+}
+
+pub(crate) fn decode_map(resp: &[u8]) -> Result<[u8; MAX_BUTTONS], HidppError> {
     if resp.len() < 4 + MAX_BUTTONS {
         return Err(HidppError::Io(format!(
             "MouseButtonSpy GetButtonMap 响应过短: {} 字节",
@@ -109,7 +113,10 @@ fn changed_buttons(previous: u16, current: u16, count: u8) -> Vec<(u32, bool)> {
     events
 }
 
-fn listen(dev: HidDevice, stop: Arc<AtomicBool>, dev_index: u8, feature_index: u8, count: u8) {
+static BATTERY_EVENTS: AtomicBool = AtomicBool::new(false);
+pub fn battery_events() -> bool { BATTERY_EVENTS.load(Ordering::Acquire) }
+
+fn listen(dev: HidDevice, stop: Arc<AtomicBool>, dev_index: u8, feature_index: u8, count: u8, battery: Option<u8>) {
     let mut keys = buttons::Buttons::default();
     let mut previous = 0u16;
     let mut failures = 0u8;
@@ -124,6 +131,12 @@ fn listen(dev: HidDevice, stop: Arc<AtomicBool>, dev_index: u8, feature_index: u
                 Ok(0) => false,
                 Ok(n) => {
                     failures = 0;
+                    if n >= 7 && matches!(buf[0],SHORT_REPORT | LONG_REPORT)
+                        && buf[1] == dev_index && Some(buf[2]) == battery && buf[3] == 0 {
+                        BATTERY_EVENTS.store(true, Ordering::Release);
+                        crate::menubar::signal_poll();
+                        return false;
+                    }
                     let Some(current) = parse_button_bitmap(&buf[..n], dev_index, feature_index) else {
                         return false;
                     };
@@ -134,7 +147,9 @@ fn listen(dev: HidDevice, stop: Arc<AtomicBool>, dev_index: u8, feature_index: u
                         crate::macro_engine::recording_phase(),
                         crate::macro_engine::RecordingPhase::Idle
                     );
-                    for (button, is_down) in changed_buttons(previous, current, count) {
+                    let mut edges = changed_buttons(previous, current, count);
+                    buttons::order(&mut edges);
+                    for (button, is_down) in edges {
                         let is_gkey = crate::macro_engine::get_gkey_by_button(button).is_some();
                         if is_gkey || is_recording {
                             crate::macro_engine::mlog(&format!(
@@ -170,6 +185,7 @@ fn listen(dev: HidDevice, stop: Arc<AtomicBool>, dev_index: u8, feature_index: u
             std::thread::sleep(Duration::from_millis(100));
         }
     }
+    BATTERY_EVENTS.store(false, Ordering::Release);
     capture::reset();
     crate::macro_engine::mlog("MouseButtonSpy 监听线程退出");
 }
@@ -201,6 +217,7 @@ pub fn start(dev: &G502Device) -> Result<(), HidppError> {
         ));
     }
     let map = button_map(dev, feature_index)?;
+    let battery = dev.feature(0x1001).ok();
     let notification_dev = dev.open_additional_handle()?;
     dev.request(feature_index, FUNCTION_START_SPY, &[])?;
 
@@ -216,6 +233,7 @@ pub fn start(dev: &G502Device) -> Result<(), HidppError> {
                 dev_index,
                 feature_index,
                 count,
+                battery,
             )
         })
         .map_err(|error| HidppError::Io(format!("启动 MouseButtonSpy 线程失败: {error}")))?;

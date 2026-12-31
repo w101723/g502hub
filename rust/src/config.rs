@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 static CONFIG_OP: Mutex<()> = Mutex::new(());
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LedSpec {
     #[serde(default)]
     pub off: bool,

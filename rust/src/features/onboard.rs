@@ -32,11 +32,11 @@ pub fn get_onboard_mode(dev: &G502Device) -> Option<Result<OnboardMode, HidppErr
     let idx = dev.feature(F_ONBOARD_PROFILES).ok()?;
     Some((|| {
         let resp = dev.request(idx, 0x02, &[])?;
-        Ok(if resp[4] == 1 {
-            OnboardMode::Onboard
-        } else {
-            OnboardMode::Host
-        })
+        match resp.get(4) {
+            Some(1) => Ok(OnboardMode::Onboard),
+            Some(2) => Ok(OnboardMode::Host),
+            _ => Err(HidppError::Invalid("未知板载模式".into())),
+        }
     })())
 }
 
