@@ -1,12 +1,7 @@
-//! G502 LIGHTSPEED 原生控制中心窗口 —— macOS 系统设置风格。
-//!
-//! 布局参考设计稿 (G502 LIGHTSPEED · macOS 风格设置界面):
-//! - 左侧 196pt 侧边栏: 设备徽标 + 分类导航 (DPI / 灯效 / 宏·文字)
-//! - 右侧主区: 工具栏 (标题 + 视角切换 + 电量胶囊) → 按键示意图白卡 → 功能抽屉白卡
-//! - DPI 页: 大号活动档位数值 + 5 档瓷砖按钮 + 无级滑杆 + 报告率 + 提示条
-//! - 灯效页: 分区/模式分段 + 机身灯效预览 + 宝石色板 + 亮度/速率行
-//! - 宏页: NSSwitch 引擎开关 + 状态圆点 + 按键绑定行列表 + 录制操作条
+//! G502 LIGHTSPEED macOS control center. See panel/openlogi.rs for the device
+//! gallery, detail workspace and theme, and panel/inspector.rs for the editors.
 
+pub(crate) mod openlogi;
 mod settings;
 mod inspector;
 pub(crate) use inspector::SLOTS;
@@ -328,14 +323,14 @@ declare_class!(
                 if sel {
                     let path =
                         NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 8.0, 8.0);
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.16, 0.33, 0.44, 0.82).setFill();
+                    openlogi::tint(0.14).setFill();
                     path.fill();
                 } else if hov {
                     let path =
                         NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 8.0, 8.0);
-                    NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 1.0, 1.0, 0.05).setFill();
+                    openlogi::tint(0.06).setFill();
                     path.fill();
-                    NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 1.0, 1.0, 0.08).setStroke();
+                    openlogi::line().setStroke();
                     path.setLineWidth(1.0);
                     path.stroke();
                 }
@@ -357,13 +352,7 @@ declare_class!(
                 }
 
                 let font = NSFont::systemFontOfSize_weight(13.5, NSFontWeightMedium);
-                let color = if sel {
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.96, 0.98, 1.0, 1.0)
-                } else if hov {
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.88, 0.92, 0.96, 1.0)
-                } else {
-                    PopoverPanel::color_primary_text()
-                };
+                let color = if sel || hov { openlogi::text() } else { openlogi::muted() };
                 let title = self.ivars().title.borrow().clone();
                 // 文字起始 X = 38.0，垂直中心与图标中心 cy 严格对齐
                 draw_text_left_centered_y(&title, 38.0, cy, &font, &color);
@@ -538,31 +527,27 @@ declare_class!(
             unsafe {
                 let path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 10.0, 10.0);
                 if sel {
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.04, 0.28, 0.40, 0.90).setFill();
+                    openlogi::tint(0.12).setFill();
                 } else if hov {
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.18, 0.20, 0.24, 1.0).setFill();
+                    openlogi::tint(0.06).setFill();
                 } else {
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.10, 0.11, 0.13, 1.0).setFill();
+                    openlogi::surface().setFill();
                 }
                 path.fill();
 
                 let border = if sel {
                     PopoverPanel::color_accent()
                 } else if hov {
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.30, 0.33, 0.38, 1.0)
+                    openlogi::muted()
                 } else {
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.18, 0.20, 0.23, 1.0)
+                    openlogi::line()
                 };
                 border.setStroke();
                 path.setLineWidth(if sel { 1.5 } else { 1.0 });
                 path.stroke();
 
                 let value_font = NSFont::monospacedDigitSystemFontOfSize_weight(14.5, NSFontWeightBold);
-                let value_color = if sel {
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.92, 0.98, 1.0, 1.0)
-                } else {
-                    PopoverPanel::color_primary_text()
-                };
+                let value_color = if sel { openlogi::accent() } else { openlogi::text() };
                 let value_text = self.ivars().value_text.borrow().clone();
                 draw_text_centered(&value_text, w, h * 0.48, &value_font, &value_color);
 
@@ -770,9 +755,9 @@ declare_class!(
                     let left_path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(left_rect, 8.0, 8.0);
 
                     if left_active {
-                        NSColor::colorWithSRGBRed_green_blue_alpha(0.045, 0.160, 0.220, 0.95).setFill();
+                        openlogi::tint(0.20).setFill();
                         left_path.fill();
-                        NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.85).setStroke();
+                        openlogi::tint(0.85).setStroke();
                         left_path.setLineWidth(1.5);
                         left_path.stroke();
                     } else {
@@ -865,9 +850,9 @@ declare_class!(
                     let right_path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(right_rect, 8.0, 8.0);
 
                     if right_active {
-                        NSColor::colorWithSRGBRed_green_blue_alpha(0.045, 0.160, 0.220, 0.95).setFill();
+                        openlogi::tint(0.20).setFill();
                         right_path.fill();
-                        NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.85).setStroke();
+                        openlogi::tint(0.85).setStroke();
                         right_path.setLineWidth(1.5);
                         right_path.stroke();
                     } else {
@@ -1017,6 +1002,17 @@ declare_class!(
     impl DeclaredClass for PanelDispatcher {}
 
     unsafe impl PanelDispatcher {
+        #[method(navigate:)]
+        fn navigate(&self, sender: &NSControl) {
+            PopoverPanel::save_active_editor();
+            let tag = unsafe { sender.tag() };
+            if tag < 0 {
+                PopoverPanel::show_home();
+            } else {
+                PopoverPanel::switch_main_tab(tag as usize);
+            }
+        }
+
         #[method(editSettings:)]
         fn edit_settings(&self, sender: &NSControl) {
             inspector::dispatch(unsafe { sender.tag() });
@@ -1221,17 +1217,8 @@ struct GKeyRow {
 
 struct PanelHolder {
     inspector: inspector::Inspector,
-    heading: Retained<NSTextField>,
-    caption: Retained<NSTextField>,
-    connection: Retained<NSTextField>,
-    connection_dot: Retained<NSBox>,
-    rate_info: Retained<NSTextField>,
-    dpi_info: Retained<NSTextField>,
+    workspace: openlogi::Workspace,
     panel: Retained<G502KeyPanel>,
-    battery_icon: Retained<NSImageView>,
-    battery_label: Retained<NSTextField>,
-    mode_label: Retained<NSTextField>,
-    nav_rows: Vec<Retained<G502NavRow>>,
     current_tab: Cell<usize>,
     dpi_stack: Retained<NSStackView>,
     rgb_stack: Retained<NSStackView>,
@@ -1258,8 +1245,6 @@ struct PanelHolder {
     // 侧键宏与画布
     macro_switch: Retained<NSSwitch>,
     macro_status_dot: Retained<NSBox>,
-    mouse_view_control: Retained<NSSegmentedControl>,
-    mouse_canvas: Retained<G502MouseCanvas>,
     gkey_rows: Vec<GKeyRow>,
     macro_status_label: Retained<NSTextField>,
     macro_rec_seq_btn: Retained<NSButton>,
@@ -1323,7 +1308,6 @@ impl PopoverPanel {
     pub const DPI_PRESETS: &'static [u16] = &[400, 800, 1600, 3200, 6400];
     pub const PANEL_WIDTH: f64 = 1000.0;
     pub const PANEL_HEIGHT: f64 = 660.0;
-    pub const SIDEBAR_WIDTH: f64 = 176.0;
 
     pub fn slider_to_dpi(t: f64) -> u16 {
         let t = t.clamp(0.0, 1.0);
@@ -1339,20 +1323,9 @@ impl PopoverPanel {
 
     // ---- 调色板 (对齐设计稿 CSS 变量) ----
 
-    /// 主文字 #1D1D1F
-    pub fn color_primary_text() -> Retained<NSColor> {
-        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.941, 0.957, 0.973, 1.0) }
-    }
-
-    /// 辅助文字 #6E6E73
-    pub fn color_secondary_text() -> Retained<NSColor> {
-        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.721, 0.761, 0.805, 1.0) }
-    }
-
-    /// 强调蓝 #007AFF
-    pub fn color_accent() -> Retained<NSColor> {
-        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 1.0) }
-    }
+    pub fn color_primary_text() -> Retained<NSColor> { openlogi::text() }
+    pub fn color_secondary_text() -> Retained<NSColor> { openlogi::muted() }
+    pub fn color_accent() -> Retained<NSColor> { openlogi::accent() }
 
     /// 罗技 / macOS 活力蓝 (兼容旧命名)
     #[allow(dead_code)]
@@ -1381,30 +1354,10 @@ impl PopoverPanel {
         unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.510, 0.557, 0.608, 1.0) }
     }
 
-    /// 卡片描边 #26292E
-    fn color_card_line() -> Retained<NSColor> {
-        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.205, 0.220, 0.246, 1.0) }
-    }
-
-    /// 主窗口底色 #111216
-    fn color_window_bg() -> Retained<NSColor> {
-        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.105, 0.115, 0.133, 1.0) }
-    }
-
-    /// 侧边栏底色 #0B0C0E
-    fn color_sidebar_bg() -> Retained<NSColor> {
-        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.085, 0.095, 0.112, 1.0) }
-    }
-
     pub fn init(mtm: MainThreadMarker) {
         let panel_width = Self::PANEL_WIDTH;
         let panel_height = Self::PANEL_HEIGHT;
-        let sidebar_width = Self::SIDEBAR_WIDTH;
-        let right_width = panel_width - sidebar_width;
-        let content_lr = 20.0;
-        let right_content_width = right_width - content_lr * 2.0;
-        let card_lr = 22.0;
-        let drawer_inner_width = right_content_width - card_lr * 2.0;
+        let drawer_inner_width = openlogi::INNER;
 
         let frame = NSRect::new(
             NSPoint::new(0.0, 0.0),
@@ -1429,9 +1382,8 @@ impl PopoverPanel {
             panel.setTitle(&NSString::from_str("G502 LIGHTSPEED · 设置"));
             panel.setTitlebarAppearsTransparent(true);
             panel.setTitleVisibility(NSWindowTitleVisibility::NSWindowTitleHidden);
-            panel.setAppearance(NSAppearance::appearanceNamed(NSAppearanceNameDarkAqua).as_deref());
+            openlogi::configure(&panel);
             panel.setReleasedWhenClosed(false);
-            panel.setBackgroundColor(Some(&NSColor::clearColor()));
             panel.setHasShadow(true);
             panel.setLevel(NSFloatingWindowLevel);
             panel.setBecomesKeyOnlyIfNeeded(false);
@@ -1461,598 +1413,10 @@ impl PopoverPanel {
             }
         }
 
-        // 主窗口底板 #F6F6F8 + 12pt 圆角 + 细边框
-        let main_box = unsafe { NSBox::new(mtm) };
-        unsafe {
-            main_box.setBoxType(NSBoxType::NSBoxCustom);
-            main_box.setCornerRadius(12.0);
-            main_box.setBorderWidth(1.0);
-            main_box.setBorderColor(&Self::color_card_line());
-            main_box.setFillColor(&Self::color_window_bg());
-            main_box.setContentViewMargins(NSSize::new(0.0, 0.0));
-            panel.setContentView(Some(&main_box));
-        }
+        let workspace = unsafe { openlogi::Workspace::new(mtm, &panel, &dispatcher) };
+        let drawer_container = &workspace.stack;
 
-        // 水平根容器: 左侧边栏 (196pt) + 右侧主区 (804pt)
-        let root_h_stack = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            root_h_stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            root_h_stack.setAlignment(NSLayoutAttribute::Top);
-            root_h_stack.setSpacing(0.0);
-            root_h_stack.setFrame(NSRect::new(
-                NSPoint::new(0.0, 0.0),
-                NSSize::new(panel_width, panel_height),
-            ));
-            root_h_stack
-                .widthAnchor()
-                .constraintEqualToConstant(panel_width)
-                .setActive(true);
-            root_h_stack
-                .heightAnchor()
-                .constraintEqualToConstant(panel_height)
-                .setActive(true);
-            main_box.setContentView(Some(&root_h_stack));
-        }
-
-        // ==================================================================== //
-        // 1. 左侧边栏 (176pt, 经典电竞深色导航控制台)
-        // ==================================================================== //
-        let sidebar_inner_width = sidebar_width - 24.0; // 152.0 pt, 左右各留 12pt 边距确保绝对对称
-        let sidebar_box = unsafe { NSBox::new(mtm) };
-        unsafe {
-            sidebar_box.setBoxType(NSBoxType::NSBoxCustom);
-            sidebar_box.setCornerRadius(12.0);
-            sidebar_box.setBorderWidth(0.0);
-            sidebar_box.setBorderColor(&Self::color_card_line());
-            sidebar_box.setFillColor(&Self::color_sidebar_bg());
-            sidebar_box.setContentViewMargins(NSSize::new(12.0, 14.0));
-            sidebar_box
-                .widthAnchor()
-                .constraintEqualToConstant(sidebar_width)
-                .setActive(true);
-            sidebar_box
-                .heightAnchor()
-                .constraintEqualToConstant(panel_height)
-                .setActive(true);
-            root_h_stack.addArrangedSubview(&sidebar_box);
-        }
-
-        let sidebar_stack = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            sidebar_stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-            sidebar_stack.setAlignment(NSLayoutAttribute::CenterX);
-            sidebar_stack.setSpacing(0.0);
-            sidebar_box.setContentView(Some(&sidebar_stack));
-        }
-
-        // 顶端避让系统红点 (Traffic Light)
-        let close_spacer = unsafe { NSView::new(mtm) };
-        unsafe {
-            close_spacer
-                .widthAnchor()
-                .constraintEqualToConstant(sidebar_inner_width)
-                .setActive(true);
-            close_spacer
-                .heightAnchor()
-                .constraintEqualToConstant(26.0)
-                .setActive(true);
-            sidebar_stack.addArrangedSubview(&close_spacer);
-        }
-
-        // 设备块: 深色圆角 G 徽标 + G502 / LIGHTSPEED (水平居中对齐)
-        let device_row = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            device_row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            device_row.setAlignment(NSLayoutAttribute::CenterY);
-            device_row.setSpacing(10.0);
-            device_row
-                .widthAnchor()
-                .constraintEqualToConstant(sidebar_inner_width)
-                .setActive(true);
-            device_row
-                .heightAnchor()
-                .constraintEqualToConstant(44.0)
-                .setActive(true);
-        }
-
-        let logo_box = unsafe { NSBox::new(mtm) };
-        unsafe {
-            logo_box.setBoxType(NSBoxType::NSBoxCustom);
-            logo_box.setCornerRadius(8.0);
-            logo_box.setBorderWidth(1.0);
-            let border_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.45);
-            logo_box.setBorderColor(&border_c);
-            let bg_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.063, 0.075, 0.095, 1.0);
-            logo_box.setFillColor(&bg_c);
-            logo_box.setContentViewMargins(NSSize::new(2.0, 2.0));
-            logo_box
-                .widthAnchor()
-                .constraintEqualToConstant(36.0)
-                .setActive(true);
-            logo_box
-                .heightAnchor()
-                .constraintEqualToConstant(36.0)
-                .setActive(true);
-        }
-        let logo_label = unsafe { NSTextField::labelWithString(&NSString::from_str("G"), mtm) };
-        unsafe {
-            logo_label.setFont(Some(&NSFont::boldSystemFontOfSize(18.0)));
-            let cyan = PopoverPanel::color_accent();
-            logo_label.setTextColor(Some(&cyan));
-            logo_label.setAlignment(NSTextAlignment::Center);
-            logo_box.setContentView(Some(&logo_label));
-        }
-
-        let device_col = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            device_col.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-            device_col.setAlignment(NSLayoutAttribute::Leading);
-            device_col.setSpacing(1.0);
-        }
-        let device_name = unsafe { NSTextField::labelWithString(&NSString::from_str("G502"), mtm) };
-        unsafe {
-            device_name.setFont(Some(&NSFont::boldSystemFontOfSize(14.0)));
-            device_name.setTextColor(Some(&Self::color_primary_text()));
-            device_col.addArrangedSubview(&device_name);
-        }
-        let device_model =
-            unsafe { NSTextField::labelWithString(&NSString::from_str("LIGHTSPEED"), mtm) };
-        unsafe {
-            device_model.setFont(Some(&NSFont::systemFontOfSize(10.5)));
-            device_model.setTextColor(Some(&Self::color_secondary_text()));
-            device_col.addArrangedSubview(&device_model);
-        }
-
-        let dev_center_stack = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            dev_center_stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            dev_center_stack.setAlignment(NSLayoutAttribute::CenterY);
-            dev_center_stack.setSpacing(10.0);
-            dev_center_stack.addArrangedSubview(&logo_box);
-            dev_center_stack.addArrangedSubview(&device_col);
-            device_row.setAlignment(NSLayoutAttribute::CenterX);
-            device_row.addArrangedSubview(&dev_center_stack);
-            sidebar_stack.addArrangedSubview(&device_row);
-        }
-
-        // 顶部分隔线
-        let top_div = unsafe { Self::create_separator(mtm, sidebar_inner_width) };
-        unsafe {
-            sidebar_stack.addArrangedSubview(&top_div);
-        }
-
-        let nav_gap = unsafe { NSView::new(mtm) };
-        unsafe {
-            nav_gap
-                .widthAnchor()
-                .constraintEqualToConstant(sidebar_inner_width)
-                .setActive(true);
-            nav_gap
-                .heightAnchor()
-                .constraintEqualToConstant(18.0)
-                .setActive(true);
-            sidebar_stack.addArrangedSubview(&nav_gap);
-        }
-
-        let nav_label_row = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            nav_label_row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            nav_label_row.setAlignment(NSLayoutAttribute::CenterY);
-            nav_label_row.setSpacing(0.0);
-            nav_label_row
-                .widthAnchor()
-                .constraintEqualToConstant(sidebar_inner_width)
-                .setActive(true);
-            nav_label_row
-                .heightAnchor()
-                .constraintEqualToConstant(18.0)
-                .setActive(true);
-        }
-        let nav_label_spacer = unsafe { NSView::new(mtm) };
-        unsafe {
-            nav_label_spacer
-                .widthAnchor()
-                .constraintEqualToConstant(12.0)
-                .setActive(true);
-            nav_label_row.addArrangedSubview(&nav_label_spacer);
-        }
-        let nav_label = unsafe { NSTextField::labelWithString(&NSString::from_str("功能设置"), mtm) };
-        unsafe {
-            nav_label.setFont(Some(&NSFont::boldSystemFontOfSize(11.0)));
-            nav_label.setTextColor(Some(&Self::color_idle_gray()));
-            nav_label_row.addArrangedSubview(&nav_label);
-        }
-        let nav_label_tail = unsafe { Self::create_horizontal_spacer(mtm) };
-        unsafe {
-            nav_label_row.addArrangedSubview(&nav_label_tail);
-            sidebar_stack.addArrangedSubview(&nav_label_row);
-        }
-
-        let nav_gap2 = unsafe { NSView::new(mtm) };
-        unsafe {
-            nav_gap2
-                .widthAnchor()
-                .constraintEqualToConstant(sidebar_inner_width)
-                .setActive(true);
-            nav_gap2
-                .heightAnchor()
-                .constraintEqualToConstant(8.0)
-                .setActive(true);
-            sidebar_stack.addArrangedSubview(&nav_gap2);
-        }
-
-        // Device settings and per-application overrides.
-        let nav_specs: [(&str, &str, usize); 6] = [
-            ("speedometer", "指针与报告率", 0),
-            ("lightbulb", "灯光效果", 1),
-            ("keyboard", "宏与文字", 2),
-            ("computermouse", "按键动作", 3),
-            ("square.grid.2x2", "应用配置", 4),
-            ("memorychip", "板载内存", 5),
-        ];
-        let mut nav_rows = Vec::new();
-        for (i, (symbol, title, tag)) in nav_specs.iter().enumerate() {
-            let icon_normal = unsafe { tinted_symbol(symbol, 18.0, &Self::color_accent()) };
-            let icon_selected = unsafe { tinted_symbol(symbol, 18.0, &NSColor::whiteColor()) };
-            let row = G502NavRow::new(
-                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(sidebar_inner_width, 44.0)),
-                *tag,
-                title,
-                icon_normal,
-                icon_selected,
-            );
-            unsafe {
-                row.widthAnchor()
-                    .constraintEqualToConstant(sidebar_inner_width)
-                    .setActive(true);
-                row.heightAnchor()
-                    .constraintEqualToConstant(44.0)
-                    .setActive(true);
-                sidebar_stack.addArrangedSubview(&row);
-            }
-            if i + 1 < nav_specs.len() {
-                let row_gap = unsafe { NSView::new(mtm) };
-                unsafe {
-                    row_gap
-                        .widthAnchor()
-                        .constraintEqualToConstant(sidebar_inner_width)
-                        .setActive(true);
-                    row_gap
-                        .heightAnchor()
-                        .constraintEqualToConstant(8.0)
-                        .setActive(true);
-                    sidebar_stack.addArrangedSubview(&row_gap);
-                }
-            }
-            nav_rows.push(row);
-        }
-        nav_rows[0].set_selected(true);
-
-        // 下部弹性占位 (与上部弹性占位对应，完美平衡垂直空间)
-        let sidebar_bottom_spacer = unsafe { NSView::new(mtm) };
-        unsafe {
-            sidebar_bottom_spacer.setContentHuggingPriority_forOrientation(
-                1.0,
-                NSLayoutConstraintOrientation::Vertical,
-            );
-            sidebar_stack.addArrangedSubview(&sidebar_bottom_spacer);
-        }
-
-        // 底部硬件状态卡片 (彻底消除下半部分大面积空白不对称)
-        let bottom_div = unsafe { Self::create_separator(mtm, sidebar_inner_width) };
-        unsafe {
-            sidebar_stack.addArrangedSubview(&bottom_div);
-        }
-
-        let bottom_gap = unsafe { NSView::new(mtm) };
-        unsafe {
-            bottom_gap
-                .widthAnchor()
-                .constraintEqualToConstant(sidebar_inner_width)
-                .setActive(true);
-            bottom_gap
-                .heightAnchor()
-                .constraintEqualToConstant(12.0)
-                .setActive(true);
-            sidebar_stack.addArrangedSubview(&bottom_gap);
-        }
-
-        let info_box = unsafe { NSBox::new(mtm) };
-        unsafe {
-            info_box.setBoxType(NSBoxType::NSBoxCustom);
-            info_box.setCornerRadius(8.0);
-            info_box.setBorderWidth(1.0);
-            let border_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.205, 0.220, 0.246, 1.0);
-            info_box.setBorderColor(&border_c);
-            let bg_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.118, 0.132, 0.156, 1.0);
-            info_box.setFillColor(&bg_c);
-            info_box.setContentViewMargins(NSSize::new(10.0, 8.0));
-            info_box
-                .widthAnchor()
-                .constraintEqualToConstant(sidebar_inner_width)
-                .setActive(true);
-            info_box
-                .heightAnchor()
-                .constraintEqualToConstant(72.0)
-                .setActive(true);
-            sidebar_stack.addArrangedSubview(&info_box);
-        }
-
-        let info_stack = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            info_stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-            info_stack.setAlignment(NSLayoutAttribute::Leading);
-            info_stack.setSpacing(2.0);
-            info_box.setContentView(Some(&info_stack));
-        }
-
-        let status_row = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            status_row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            status_row.setAlignment(NSLayoutAttribute::CenterY);
-            status_row.setSpacing(6.0);
-            info_stack.addArrangedSubview(&status_row);
-        }
-        let dot_view = unsafe { NSBox::new(mtm) };
-        unsafe {
-            dot_view.setBoxType(NSBoxType::NSBoxCustom);
-            dot_view.setCornerRadius(3.5);
-            dot_view.setBorderWidth(0.0);
-            dot_view.setFillColor(&Self::color_idle_gray());
-            dot_view
-                .widthAnchor()
-                .constraintEqualToConstant(7.0)
-                .setActive(true);
-            dot_view
-                .heightAnchor()
-                .constraintEqualToConstant(7.0)
-                .setActive(true);
-            status_row.addArrangedSubview(&dot_view);
-        }
-        let status_label = unsafe { NSTextField::labelWithString(&NSString::from_str("等待连接"), mtm) };
-        unsafe {
-            status_label.setFont(Some(&NSFont::boldSystemFontOfSize(11.0)));
-            status_label.setTextColor(Some(&Self::color_primary_text()));
-            status_row.addArrangedSubview(&status_label);
-        }
-
-        let sensor_label = unsafe {
-            NSTextField::labelWithString(&NSString::from_str("报告率  —"), mtm)
-        };
-        unsafe {
-            sensor_label.setFont(Some(&NSFont::systemFontOfSize(9.5)));
-            sensor_label.setTextColor(Some(&Self::color_secondary_text()));
-            info_stack.addArrangedSubview(&sensor_label);
-        }
-
-        let mem_label = unsafe {
-            NSTextField::labelWithString(&NSString::from_str("灵敏度  —"), mtm)
-        };
-        unsafe {
-            mem_label.setFont(Some(&NSFont::systemFontOfSize(9.0)));
-            mem_label.setTextColor(Some(&Self::color_idle_gray()));
-            info_stack.addArrangedSubview(&mem_label);
-        }
-
-        // ==================================================================== //
-        // 2. 右侧主工作区 (804pt)
-        // ==================================================================== //
-        let content_stack = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            content_stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-            content_stack.setAlignment(NSLayoutAttribute::CenterX);
-            content_stack.setSpacing(8.0);
-            content_stack.setEdgeInsets(NSEdgeInsets {
-                top: 14.0,
-                left: content_lr,
-                bottom: 16.0,
-                right: content_lr,
-            });
-            content_stack
-                .widthAnchor()
-                .constraintEqualToConstant(right_width)
-                .setActive(true);
-            content_stack
-                .heightAnchor()
-                .constraintEqualToConstant(panel_height)
-                .setActive(true);
-            root_h_stack.addArrangedSubview(&content_stack);
-        }
-
-        // 2.1 工具栏: 标题 + 视角切换 + 电量胶囊
-        let header_row = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            header_row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            header_row.setAlignment(NSLayoutAttribute::CenterY);
-            header_row.setSpacing(10.0);
-            header_row
-                .widthAnchor()
-                .constraintEqualToConstant(right_content_width)
-                .setActive(true);
-            header_row
-                .heightAnchor()
-                .constraintEqualToConstant(40.0)
-                .setActive(true);
-        }
-
-        let title_col = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            title_col.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-            title_col.setAlignment(NSLayoutAttribute::Leading);
-            title_col.setSpacing(1.0);
-        }
-        let title_label =
-            unsafe { NSTextField::labelWithString(&NSString::from_str("指针与报告率"), mtm) };
-        unsafe {
-            title_label.setFont(Some(&NSFont::boldSystemFontOfSize(16.0)));
-            title_label.setTextColor(Some(&Self::color_primary_text()));
-            title_col.addArrangedSubview(&title_label);
-        }
-        let subtitle_label = unsafe {
-            NSTextField::labelWithString(
-                &NSString::from_str("选择档位或拖动滑块调节指针速度"),
-                mtm,
-            )
-        };
-        unsafe {
-            subtitle_label.setFont(Some(&NSFont::systemFontOfSize(11.0)));
-            subtitle_label.setTextColor(Some(&Self::color_secondary_text()));
-            title_col.addArrangedSubview(&subtitle_label);
-            header_row.addArrangedSubview(&title_col);
-        }
-
-        let header_spacer = unsafe { Self::create_horizontal_spacer(mtm) };
-        unsafe {
-            header_row.addArrangedSubview(&header_spacer);
-        }
-
-        // 视角切换: 顶部  G7–G11 / 侧面  G4–G6
-        let view_labels = NSArray::from_vec(vec![
-            NSString::from_str("顶部视角 (G7–G11)"),
-            NSString::from_str("侧面视角 (G4–G6)"),
-        ]);
-        let mouse_view_control = unsafe {
-            NSSegmentedControl::segmentedControlWithLabels_trackingMode_target_action(
-                &view_labels,
-                NSSegmentSwitchTracking::SelectOne,
-                Some(&dispatcher),
-                Some(sel!(onMouseViewChanged:)),
-                mtm,
-            )
-        };
-        unsafe {
-            mouse_view_control.setSelectedSegment(0);
-            mouse_view_control.setSegmentStyle(NSSegmentStyle::Rounded);
-            header_row.addArrangedSubview(&mouse_view_control);
-        }
-
-        // 电量胶囊: 图标 + 百分比 + 模式
-        let battery_pill_stack = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            battery_pill_stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            battery_pill_stack.setAlignment(NSLayoutAttribute::CenterY);
-            battery_pill_stack.setSpacing(7.0);
-        }
-        let battery_icon = unsafe {
-            NSImageView::initWithFrame(
-                mtm.alloc(),
-                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(26.0, 14.0)),
-            )
-        };
-        unsafe {
-            battery_icon
-                .widthAnchor()
-                .constraintEqualToConstant(26.0)
-                .setActive(true);
-            battery_icon
-                .heightAnchor()
-                .constraintEqualToConstant(14.0)
-                .setActive(true);
-            battery_pill_stack.addArrangedSubview(&battery_icon);
-        }
-        let battery_label = unsafe { NSTextField::labelWithString(&NSString::from_str("--"), mtm) };
-        unsafe {
-            battery_label.setFont(Some(&NSFont::boldSystemFontOfSize(12.5)));
-            battery_label.setTextColor(Some(&Self::color_primary_text()));
-            battery_pill_stack.addArrangedSubview(&battery_label);
-        }
-        let mode_label =
-            unsafe { NSTextField::labelWithString(&NSString::from_str("主机控制"), mtm) };
-        unsafe {
-            mode_label.setFont(Some(&NSFont::systemFontOfSize(11.0)));
-            mode_label.setTextColor(Some(&Self::color_secondary_text()));
-            battery_pill_stack.addArrangedSubview(&mode_label);
-        }
-        let battery_pill = unsafe { NSBox::new(mtm) };
-        unsafe {
-            battery_pill.setBoxType(NSBoxType::NSBoxCustom);
-            battery_pill.setCornerRadius(13.0);
-            battery_pill.setBorderWidth(1.0);
-            battery_pill.setBorderColor(&Self::color_card_line());
-            battery_pill.setFillColor(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                0.12, 0.13, 0.16, 1.0,
-            ));
-            battery_pill.setContentViewMargins(NSSize::new(10.0, 4.0));
-            battery_pill.setContentView(Some(&battery_pill_stack));
-            header_row.addArrangedSubview(&battery_pill);
-            content_stack.addArrangedSubview(&header_row);
-        }
-
-        // 2.2 按键示意图画布卡片 (内含深色实机画布)
-        let diagram_box = unsafe { NSBox::new(mtm) };
-        unsafe {
-            diagram_box.setBoxType(NSBoxType::NSBoxCustom);
-            diagram_box.setCornerRadius(12.0);
-            diagram_box.setBorderWidth(0.0);
-            diagram_box.setBorderColor(&Self::color_card_line());
-            diagram_box.setFillColor(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                0.123, 0.138, 0.163, 1.0,
-            ));
-            diagram_box.setContentViewMargins(NSSize::new(8.0, 8.0));
-            diagram_box
-                .widthAnchor()
-                .constraintEqualToConstant(right_content_width)
-                .setActive(true);
-            diagram_box
-                .heightAnchor()
-                .constraintEqualToConstant(256.0)
-                .setActive(true);
-            content_stack.addArrangedSubview(&diagram_box);
-        }
-
-        let diagram_inner_width = right_content_width - 16.0;
-        let mouse_canvas = G502MouseCanvas::new(
-            NSRect::new(
-                NSPoint::new(0.0, 0.0),
-                NSSize::new(diagram_inner_width, 240.0),
-            ),
-            mtm,
-        );
-        unsafe {
-            mouse_canvas
-                .widthAnchor()
-                .constraintEqualToConstant(diagram_inner_width)
-                .setActive(true);
-            mouse_canvas
-                .heightAnchor()
-                .constraintEqualToConstant(240.0)
-                .setActive(true);
-            diagram_box.setContentView(Some(&mouse_canvas));
-        }
-
-        // 2.3 功能抽屉深色卡片
-        let drawer_box = unsafe { NSBox::new(mtm) };
-        unsafe {
-            drawer_box.setBoxType(NSBoxType::NSBoxCustom);
-            drawer_box.setCornerRadius(12.0);
-            drawer_box.setBorderWidth(1.0);
-            drawer_box.setBorderColor(&Self::color_card_line());
-            drawer_box.setFillColor(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                0.142, 0.153, 0.177, 1.0,
-            ));
-            drawer_box.setContentViewMargins(NSSize::new(card_lr, 14.0));
-            drawer_box
-                .widthAnchor()
-                .constraintEqualToConstant(right_content_width)
-                .setActive(true);
-            drawer_box
-                .heightAnchor()
-                .constraintEqualToConstant(314.0)
-                .setActive(true);
-            content_stack.addArrangedSubview(&drawer_box);
-        }
-
-        let drawer_container = unsafe { NSStackView::new(mtm) };
-        unsafe {
-            drawer_container.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-            drawer_container.setAlignment(NSLayoutAttribute::CenterX);
-            drawer_container.setSpacing(0.0);
-            drawer_box.setContentView(Some(&drawer_container));
-        }
-
-        // ==================================================================== //
-        // 抽屉 0: DPI 灵敏度与报告率
-        // ==================================================================== //
+        // Pointer settings
         let dpi_stack = unsafe { NSStackView::new(mtm) };
         unsafe {
             dpi_stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -2264,9 +1628,9 @@ impl PopoverPanel {
             tip_box.setBoxType(NSBoxType::NSBoxCustom);
             tip_box.setCornerRadius(9.0);
             tip_box.setBorderWidth(1.0);
-            let border_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.20);
+            let border_c = openlogi::tint(0.20);
             tip_box.setBorderColor(&border_c);
-            let tip_bg = NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.08);
+            let tip_bg = openlogi::tint(0.08);
             tip_box.setFillColor(&tip_bg);
             tip_box.setContentViewMargins(NSSize::new(12.0, 8.0));
             tip_box
@@ -2303,7 +1667,7 @@ impl PopoverPanel {
         let tip_label = unsafe {
             NSTextField::labelWithString(
                 &NSString::from_str(
-                    "按住临时降低 DPI？打开「按键动作」，选择 G6 并设置 DPI Shift。",
+                    "按住临时降低 DPI？打开「按键」，选择 G6 并设置 DPI Shift。",
                 ),
                 mtm,
             )
@@ -2796,9 +2160,9 @@ impl PopoverPanel {
                 badge_box.setBoxType(NSBoxType::NSBoxCustom);
                 badge_box.setCornerRadius(6.0);
                 badge_box.setBorderWidth(1.0);
-                let border_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.20, 0.23, 0.28, 1.0);
+                let border_c = openlogi::line();
                 badge_box.setBorderColor(&border_c);
-                let bg_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.12, 0.14, 0.17, 1.0);
+                let bg_c = openlogi::page();
                 badge_box.setFillColor(&bg_c);
                 badge_box.setContentViewMargins(NSSize::new(2.0, 2.0));
                 badge_box
@@ -2857,7 +2221,7 @@ impl PopoverPanel {
                     "在此输入自动打字文字 (输入即生效)...",
                 )));
                 text_input.setTextColor(Some(&Self::color_primary_text()));
-                let input_bg = NSColor::colorWithSRGBRed_green_blue_alpha(0.12, 0.13, 0.16, 1.0);
+                let input_bg = openlogi::surface();
                 text_input.setBackgroundColor(Some(&input_bg));
                 text_input.setDrawsBackground(true);
                 text_input
@@ -2999,16 +2363,11 @@ impl PopoverPanel {
             );
         }
 
-        let inspector = unsafe { inspector::Inspector::new(mtm,&dispatcher,&drawer_container) };
+        let inspector = unsafe { inspector::Inspector::new(mtm, &dispatcher, &workspace) };
         let holder = PanelHolder {
-            inspector, heading: title_label, caption: subtitle_label,
-            connection: status_label, connection_dot: dot_view,
-            rate_info: sensor_label, dpi_info: mem_label,
+            inspector,
+            workspace,
             panel,
-            battery_icon,
-            battery_label,
-            mode_label,
-            nav_rows,
             current_tab: Cell::new(0),
             dpi_stack,
             rgb_stack,
@@ -3029,8 +2388,6 @@ impl PopoverPanel {
             active_rgb: Cell::new([0, 200, 255]),
             macro_switch,
             macro_status_dot,
-            mouse_view_control,
-            mouse_canvas,
             gkey_rows,
             macro_status_label,
             macro_rec_seq_btn,
@@ -3044,7 +2401,7 @@ impl PopoverPanel {
             *cell.borrow_mut() = Some(holder);
         });
 
-        // 初始化预览与瓷砖状态
+        Self::show_home();
         Self::sync_ui_from_config();
 
         // 调试快照目录 (自动化视觉验证)
@@ -3123,7 +2480,7 @@ impl PopoverPanel {
             return;
         }
 
-        if stage >= 6 {
+        if stage >= 7 {
             return;
         }
         let delay_ms = if stage == 0 { 2000 } else { 1000 };
@@ -3132,14 +2489,13 @@ impl PopoverPanel {
         }
         SNAPSHOT_STAGE.store(stage + 1, Ordering::SeqCst);
         SNAPSHOT_AT.store(now_ms(), Ordering::SeqCst);
-        let file = format!("{dir}/tab{stage}.png");
-        Self::take_snapshot(&file);
-        eprintln!("snapshot saved: {file}");
-        match stage {
-            0 => Self::switch_main_tab(1),
-            1..=4 => Self::switch_main_tab(stage as usize + 1),
-            _ => std::process::exit(0),
+        if stage == 0 {
+            Self::take_snapshot(&format!("{dir}/home.png"));
+        } else {
+            Self::take_snapshot(&format!("{dir}/tab{}.png", stage-1));
         }
+        if stage == 6 { std::process::exit(0); }
+        Self::switch_main_tab(stage as usize);
     }
 
     unsafe fn create_separator(mtm: MainThreadMarker, width: f64) -> Retained<NSBox> {
@@ -3182,7 +2538,7 @@ impl PopoverPanel {
             // 外层选中指示对焦环 (电竞罗技青)
             let ring_rect = NSRect::new(NSPoint::new(1.0, 1.0), NSSize::new(24.0, 24.0));
             let ring = NSBezierPath::bezierPathWithOvalInRect(ring_rect);
-            let ring_color = NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 1.0);
+            let ring_color = openlogi::accent();
             ring_color.setStroke();
             ring.setLineWidth(2.0);
             ring.stroke();
@@ -3214,6 +2570,15 @@ impl PopoverPanel {
         img
     }
 
+    fn show_home() {
+        HOLDER.with(|cell| {
+            if let Some(h) = cell.borrow().as_ref() {
+                h.panel.makeFirstResponder(None);
+                h.workspace.show_home();
+            }
+        });
+    }
+
     pub fn switch_main_tab(tab_idx: usize) {
         HOLDER.with(|cell| {
             if let Some(h) = cell.borrow().as_ref() {
@@ -3224,24 +2589,21 @@ impl PopoverPanel {
                 h.rgb_stack.setHidden(tab_idx != 1);
                 h.macro_stack.setHidden(tab_idx != 2);
 
-                for (i, row) in h.nav_rows.iter().enumerate() {
-                    row.set_selected(i == tab_idx);
-                }
-
-                h.mouse_canvas.set_tab(tab_idx);
-                unsafe { h.inspector.show(h,tab_idx); }
+                unsafe { h.workspace.show(tab_idx); }
+                h.workspace.canvas.set_tab(tab_idx);
+                unsafe { h.inspector.show(tab_idx); }
                 if tab_idx == 1 {
                     unsafe {
-                        h.mouse_view_control.setSelectedSegment(0);
+                        h.workspace.angles.setSelectedSegment(0);
                     }
-                    h.mouse_canvas.set_mode(CanvasMode::Top);
+                    h.workspace.canvas.set_mode(CanvasMode::Top);
                     let seg = unsafe { h.zone_control.selectedSegment() } as usize;
                     let key = match seg {
                         1 => Some("主要灯带".to_string()),
                         2 => Some("G 标志".to_string()),
                         _ => None,
                     };
-                    h.mouse_canvas.set_selected_key(key);
+                    h.workspace.canvas.set_selected_key(key);
                 }
             }
         });
@@ -3253,7 +2615,7 @@ impl PopoverPanel {
     pub fn switch_mouse_view(view_idx: usize) {
         HOLDER.with(|cell| {
             if let Some(h) = cell.borrow().as_ref() {
-                h.mouse_canvas.set_mode(if view_idx == 0 {
+                h.workspace.canvas.set_mode(if view_idx == 0 {
                     CanvasMode::Top
                 } else {
                     CanvasMode::Side
@@ -3275,23 +2637,23 @@ impl PopoverPanel {
                 let top = matches!(gk.name, "G7" | "G8" | "G9" | "G10" | "G11");
                 let segment = if top { 0 } else { 1 };
                 unsafe {
-                    h.mouse_view_control.setSelectedSegment(segment);
+                    h.workspace.angles.setSelectedSegment(segment);
                 }
-                h.mouse_canvas.set_mode(if top {
+                h.workspace.canvas.set_mode(if top {
                     CanvasMode::Top
                 } else {
                     CanvasMode::Side
                 });
-                h.mouse_canvas.set_selected_key(Some(gk.name.to_string()));
+                h.workspace.canvas.set_selected_key(Some(gk.name.to_string()));
 
                 if focus_editor && !matches!(h.current_tab.get(),2..=4) {
                     Self::switch_main_tab(3);
                 }
                 if focus_editor && matches!(h.current_tab.get(),3|4) {
                     unsafe { h.inspector.select(h.current_tab.get(),gk.id); }
-                    h.mouse_canvas.set_mode(if top { CanvasMode::Top } else { CanvasMode::Side });
-                    unsafe { h.mouse_view_control.setSelectedSegment(segment); }
-                    h.mouse_canvas.set_selected_key(Some(gk.name.to_string()));
+                    h.workspace.canvas.set_mode(if top { CanvasMode::Top } else { CanvasMode::Side });
+                    unsafe { h.workspace.angles.setSelectedSegment(segment); }
+                    h.workspace.canvas.set_selected_key(Some(gk.name.to_string()));
                 } else if focus_editor {
                     PopoverPanel::switch_main_tab(2);
                     if let Some(row) = h.gkey_rows.iter().find(|row| row.key_id == gk.id) {
@@ -3619,10 +2981,11 @@ impl PopoverPanel {
     }
 
     /// 同步电量胶囊 (图标 + 百分比)
-    fn sync_battery_ui(h: &PanelHolder, battery_text: &str) {
+    fn sync_battery_ui(h: &PanelHolder, battery_text: &str, connected: bool) {
         let (percent, charging) = battery_meta(battery_text);
         let label_text = match percent {
             Some(p) => format!("{p}%"),
+            None if connected => "电量未知".to_string(),
             None => "未连接".to_string(),
         };
         let (symbol, tint_rgb) = battery_icon_spec(percent, charging);
@@ -3633,11 +2996,11 @@ impl PopoverPanel {
                 tint_rgb[2],
                 1.0,
             );
-            h.battery_label
+            h.workspace.battery
                 .setStringValue(&NSString::from_str(&label_text));
-            h.battery_label
+            h.workspace.battery
                 .setTextColor(Some(&Self::color_primary_text()));
-            h.battery_icon
+            h.workspace.battery_icon
                 .setImage(Some(&tinted_symbol(symbol, 22.0, &tint)));
         }
     }
@@ -3712,7 +3075,7 @@ impl PopoverPanel {
                     2 => Some("G 标志".to_string()),
                     _ => None,
                 };
-                h.mouse_canvas.set_selected_key(key);
+                h.workspace.canvas.set_selected_key(key);
             }
         });
         Self::sync_ui_from_config_for_zone(zone_idx);
@@ -3821,24 +3184,26 @@ impl PopoverPanel {
         HOLDER.with(|cell| {
             if let Some(h) = cell.borrow().as_ref() {
                 unsafe {
-                    Self::sync_battery_ui(h, battery_text);
+                    Self::sync_battery_ui(h, battery_text, desc.is_some());
                     let connected = desc.is_some();
                     let link = match desc {
                         Some(s) if s.contains("USB 有线") => "USB 有线",
                         Some(_) => "LIGHTSPEED 无线",
                         None => "未连接",
                     };
-                    h.connection.setStringValue(&NSString::from_str(link));
+                    h.workspace.connection.setStringValue(&NSString::from_str(link));
                     let dot = if connected {Self::color_success_green()} else {Self::color_idle_gray()};
-                    h.connection_dot.setFillColor(&dot);
+                    h.workspace.dot.setFillColor(&dot);
+                    let charge = if connected { h.workspace.battery.stringValue().to_string() } else { String::new() };
+                    h.workspace.update_home(link, &charge, &dot);
                     let (_, hz) = crate::features::rate::cached();
                     let rate = if connected && hz>0 {format!("报告率   {hz} Hz")} else {"报告率   —".into()};
-                    h.rate_info.setStringValue(&NSString::from_str(&rate));
+                    h.workspace.rate.setStringValue(&NSString::from_str(&rate));
                     let sensitivity = dpi.filter(|_| connected).map(|d|format!("灵敏度   {d} DPI")).unwrap_or_else(||"灵敏度   —".into());
-                    h.dpi_info.setStringValue(&NSString::from_str(&sensitivity));
+                    h.workspace.dpi.setStringValue(&NSString::from_str(&sensitivity));
                     h.inspector.status(connected,mode_text);
-                    h.mode_label.setStringValue(&NSString::from_str(mode_text));
-                    h.mode_label
+                    h.workspace.mode.setStringValue(&NSString::from_str(if connected { mode_text } else { "" }));
+                    h.workspace.mode
                         .setTextColor(Some(&Self::color_secondary_text()));
                     if let Some(d) = dpi {
                         let clamped = d.clamp(100, 25600);
@@ -4028,7 +3393,7 @@ impl PopoverPanel {
                     }
                     let labels = inspector::labels(&saved);
                     bound_keys.extend(labels.keys().cloned());
-                    h.mouse_canvas.set_bindings(bound_keys,labels);
+                    h.workspace.canvas.set_bindings(bound_keys,labels);
 
                     h.macro_rec_seq_btn.setEnabled(!is_recording);
                     h.macro_rec_cancel_btn.setEnabled(is_recording);

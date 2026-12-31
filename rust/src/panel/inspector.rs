@@ -1,4 +1,4 @@
-//! Native editors in the same 740 x 280 pt drawer as the device controls.
+//! OpenLogi-style button inspector and the profile and device settings cards.
 use super::*;
 use crate::{config::{self, Config}, macro_engine::G_KEYS, menubar::dispatch_menu_action};
 use anyhow::{ensure,Result};
@@ -9,18 +9,14 @@ type Segments = Retained<NSSegmentedControl>;
 type Button = Retained<NSButton>;
 type Page = Retained<NSView>;
 const KEYS: [&str;8] = ["G4","G5","G6","G7","G8","G9","G10","G11"];
-const TYPES: [&str;5] = ["普通单击","DPI Shift","G-Shift","按住快捷键","长按触发"];
-const TITLES: [&str;6] = ["指针与报告率","灯光效果","宏与文字","按键动作","应用配置","板载内存"];
+const TYPES: [&str;5] = ["单击","DPI","G-Shift","按住","长按"];
 pub(crate) static SLOTS: Mutex<Option<Result<(u8,Vec<(u8,bool)>),String>>> = Mutex::new(None);
-
-fn rect(x:f64, top:f64, w:f64, h:f64) -> NSRect {
-    NSRect::new(NSPoint::new(x,280.0-top-h), NSSize::new(w,h))
-}
 
 struct Builder<'a> {
     mtm: MainThreadMarker,
     target: &'a PanelDispatcher,
     view: Page,
+    height: f64,
 }
 
 impl<'a> Builder<'a> {
@@ -30,11 +26,34 @@ impl<'a> Builder<'a> {
         view.heightAnchor().constraintEqualToConstant(280.0).setActive(true);
         view.setHidden(true);
         stack.addArrangedSubview(&view);
-        Self { mtm,target,view }
+        Self { mtm,target,view,height:280. }
+    }
+    unsafe fn inspector(mtm: MainThreadMarker, target: &'a PanelDispatcher, parent: &NSView) -> Self {
+        let w = openlogi::INSPECTOR;
+        let h = openlogi::BODY;
+        let view = NSView::initWithFrame(mtm.alloc(),openlogi::frame(PopoverPanel::PANEL_WIDTH-w,0.,w,h));
+        let bg = NSBox::new(mtm);
+        bg.setBoxType(NSBoxType::NSBoxCustom);
+        bg.setBorderWidth(0.);
+        bg.setFillColor(&openlogi::surface());
+        bg.setFrame(view.bounds());
+        view.addSubview(&bg);
+        let edge = NSBox::new(mtm);
+        edge.setBoxType(NSBoxType::NSBoxCustom);
+        edge.setBorderWidth(0.);
+        edge.setFillColor(&openlogi::line());
+        edge.setFrame(openlogi::frame(0.,0.,1.,h));
+        view.addSubview(&edge);
+        view.setHidden(true);
+        parent.addSubview(&view);
+        Self { mtm,target,view,height:h }
+    }
+    fn rect(&self,x:f64, top:f64, w:f64, h:f64) -> NSRect {
+        openlogi::frame(x,self.height-top-h,w,h)
     }
     unsafe fn label(&self, x:f64,y:f64,w:f64,title:&str, strong:bool) -> Field {
         let f = NSTextField::labelWithString(&NSString::from_str(title),self.mtm);
-        f.setFrame(rect(x,y,w,22.0));
+        f.setFrame(self.rect(x,y,w,22.0));
         if strong {
             f.setFont(Some(&NSFont::boldSystemFontOfSize(15.0)));
             f.setTextColor(Some(&PopoverPanel::color_primary_text()));
@@ -52,7 +71,7 @@ impl<'a> Builder<'a> {
         f.setSelectable(true);
         f.setFont(Some(&NSFont::systemFontOfSize(13.0)));
         f.setPlaceholderString(Some(&NSString::from_str(hint)));
-        f.setFrame(rect(x,y,w,25.0));
+        f.setFrame(self.rect(x,y,w,25.0));
         self.view.addSubview(&f);
         f
     }
@@ -60,7 +79,7 @@ impl<'a> Builder<'a> {
         let b = NSButton::buttonWithTitle_target_action(&NSString::from_str(title),
             Some(self.target),Some(sel!(editSettings:)),self.mtm);
         b.setTag(tag);
-        b.setFrame(rect(x,y,w,32.0));
+        b.setFrame(self.rect(x,y,w,32.0));
         self.view.addSubview(&b);
         b
     }
@@ -69,7 +88,7 @@ impl<'a> Builder<'a> {
         let s = NSSegmentedControl::segmentedControlWithLabels_trackingMode_target_action(
             &names,NSSegmentSwitchTracking::SelectOne,Some(self.target),Some(sel!(editSettings:)),self.mtm);
         s.setTag(tag);
-        s.setFrame(rect(x,y,w,30.0));
+        s.setFrame(self.rect(x,y,w,30.0));
         for i in 0..labels.len() {
             let _: () = msg_send![&*s, setWidth: (w - 14.0) / labels.len() as f64, forSegment: i as isize];
         }
@@ -79,7 +98,7 @@ impl<'a> Builder<'a> {
     }
     unsafe fn divider(&self,y:f64) {
         let line = PopoverPanel::create_separator(self.mtm,740.0);
-        line.setFrame(rect(0.0,y,740.0,1.0));
+        line.setFrame(self.rect(0.0,y,740.0,1.0));
         self.view.addSubview(&line);
     }
 }
@@ -102,29 +121,34 @@ fn note(f:&NSTextField,s:&str,error:bool) {
 }
 
 impl Inspector {
-    pub(super) unsafe fn new(mtm:MainThreadMarker,target:&PanelDispatcher,stack:&NSStackView) -> Self {
-        let a = Builder::new(mtm,target,stack);
-        a.label(0.,6.,180.,"按键动作",true);
-        let engine = a.button(415.,0.,138.,"启用宏引擎",10);
-        let capture = a.button(555.,0.,185.,"启用原生重映射",11);
-        let key = a.segments(0.,38.,740.,&KEYS,12);
-        a.divider(78.);
-        a.label(0.,96.,88.,"按键行为",false);
-        let kind = a.segments(94.,89.,646.,&TYPES,13);
-        a.label(0.,139.,88.,"普通单击",false);
-        let normal = a.input(96.,134.,238.,"例如 cmd+c");
-        a.label(365.,139.,90.,"G-Shift 层",false);
-        let shifted = a.input(461.,134.,276.,"例如 cmd+v");
-        a.label(0.,177.,88.,"动作参数",false);
-        let argument = a.input(96.,172.,238.,"快捷键或 DPI");
-        a.label(365.,177.,90.,"长按时间",false);
-        let duration = a.input(461.,172.,98.,"600");
-        a.label(569.,177.,156.,"毫秒",false);
-        let help = a.label(0.,208.,740.,"",false);
-        a.divider(233.);
-        let key_note = a.label(0.,249.,495.,"",false);
-        a.button(498.,240.,122.,"撤销编辑",14);
-        let save = a.button(620.,240.,120.,"保存动作",15);
+    pub(super) unsafe fn new(mtm:MainThreadMarker,target:&PanelDispatcher,workspace:&openlogi::Workspace) -> Self {
+        let stack = &workspace.stack;
+        let a = Builder::inspector(mtm,target,&workspace.detail);
+        let key_note = a.label(16.,19.,296.,"按键",true);
+        let key = a.segments(16.,50.,296.,&KEYS,12);
+        a.label(16.,96.,296.,"触发方式",false);
+        let kind = a.segments(16.,118.,296.,&TYPES,13);
+        let help = a.label(16.,158.,296.,"",false);
+        help.setFrame(a.rect(16.,158.,296.,51.));
+        let _: () = msg_send![&*help, setMaximumNumberOfLines: 3isize];
+        let _: () = msg_send![&*help, setLineBreakMode: 0isize];
+        a.label(16.,220.,100.,"单击快捷键",false);
+        let normal = a.input(114.,215.,198.,"例如 cmd+c");
+        a.label(16.,261.,100.,"G-Shift 层",false);
+        let shifted = a.input(114.,256.,198.,"例如 cmd+v");
+        a.label(16.,302.,100.,"动作参数",false);
+        let argument = a.input(114.,297.,198.,"快捷键或 DPI");
+        a.label(16.,343.,100.,"长按时间",false);
+        let duration = a.input(114.,338.,140.,"600");
+        a.label(266.,343.,46.,"毫秒",false);
+        a.button(13.,383.,145.,"撤销编辑",14);
+        let save = a.button(164.,383.,151.,"保存动作",15);
+        let line = PopoverPanel::create_separator(mtm,296.);
+        line.setFrame(a.rect(16.,440.,296.,1.));
+        a.view.addSubview(&line);
+        a.label(16.,460.,296.,"按键控制",true);
+        let engine = a.button(13.,489.,302.,"启用宏引擎",10);
+        let capture = a.button(13.,528.,302.,"启用原生重映射",11);
 
         let p = Builder::new(mtm,target,stack);
         p.label(0.,6.,280.,"按应用切换",true);
@@ -180,11 +204,11 @@ impl Inspector {
         self.normal.setEnabled(matches!(kind,0|4));
         self.shifted.setEnabled(kind!=2);
         let hint = match kind {
-            1 => "按住时临时切换 DPI，松开恢复。请输入 100–25600 之间的数值，步进 50。",
+            1 => "DPI Shift 按住生效，松开恢复。输入 100–25600，步进 50。",
             2 => "按住此键，再按另一个键执行它的 G-Shift 层动作。",
             3 => "按下和松开时同步发送快捷键，例如 space 或 ctrl+shift+m。",
             4 => "短按执行普通单击，长按执行动作参数中的快捷键。阈值为 150–5000 毫秒。",
-            _ => "单击和第二层均可填写快捷键。要录制序列、编辑文字或电量动作，请打开「宏与文字」。",
+            _ => "单击和 G-Shift 层可分别设置快捷键。录制序列或输入文字请前往「宏与文字」。",
         };
         put(&self.help,hint);
     }
@@ -236,12 +260,8 @@ impl Inspector {
         note(&self.app_note,&format!("已关联 {} 个应用",c.applications.len()),false);
     }
 
-    pub(super) unsafe fn show(&self, h:&PanelHolder, tab:usize) {
+    pub(super) unsafe fn show(&self, tab:usize) {
         for (i,p) in self.pages.iter().enumerate() { p.setHidden(tab != i+3); }
-        put(&h.heading,TITLES[tab]);
-        put(&h.caption,["选择档位或拖动滑块调节指针速度","点选灯区，独立设置颜色与效果",
-            "在鼠标图上选择按键，录制宏或输入文字","点选鼠标上的按键，设置短按、长按和第二层",
-            "根据前台应用自动切换按键与指针设置","查看鼠标内保存的配置档"][tab]);
         if tab == 5 { dispatch_menu_action("slots:read"); }
         if let Ok(c) = config::load() {
             if tab == 3 {

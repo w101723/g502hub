@@ -1,9 +1,5 @@
-//! G502 鼠标按键布局高精实机画布 (Logitech G HUB 原生电竞实机渲染)
-//!
-//! 采用 G502 LIGHTSPEED / HERO 原生实机俯视与侧视高精渲染，
-//! 结合硬件级发光按键热点（Hotspots）、折线引出线（Leader Lines）与电竞药丸徽章（Badges），
-//! 支持鼠标悬停高亮、按键选中、已绑定宏状态提示以及精准命中测试。
-
+//! Interactive device image, hotspot labels and leader lines.
+use crate::panel::openlogi;
 use objc2::mutability::MainThreadOnly;
 use objc2::rc::{Allocated, Retained};
 use objc2::{declare_class, msg_send, msg_send_id, ClassType, DeclaredClass};
@@ -25,7 +21,7 @@ thread_local! {
     static SIDE_IMAGE: RefCell<Option<Retained<NSImage>>> = const { RefCell::new(None) };
 }
 
-fn with_top_image<R>(f: impl FnOnce(&NSImage) -> R) -> R {
+pub(crate) fn with_top_image<R>(f: impl FnOnce(&NSImage) -> R) -> R {
     TOP_IMAGE.with(|cell| {
         let mut opt = cell.borrow_mut();
         if opt.is_none() {
@@ -107,7 +103,7 @@ pub fn calc_viewport(w: f64, h: f64, mode: CanvasMode) -> (f64, f64, f64, f64) {
         CanvasMode::Top => 850.0 / 872.0,  // ~0.9748
         CanvasMode::Side => 658.0 / 854.0, // ~0.7705
     };
-    let dh = (h * 0.90).min(h - 14.0);
+    let dh = (h * 0.90).min(h - 14.0).min((w - 24.) / target_ratio);
     let dw = dh * target_ratio;
     let ox = match mode {
         CanvasMode::Top => (w - dw) * 0.5,
@@ -427,7 +423,7 @@ declare_class!(
                 let bg_path =
                     NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 10.0, 10.0);
                 let bg_color =
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.123, 0.138, 0.163, 1.0);
+                    openlogi::page();
                 bg_color.setFill();
                 bg_path.fill();
 
@@ -531,7 +527,7 @@ impl G502MouseCanvas {
         // 灯效分区名称较长 (主要灯带 4 字 + 描述 3 字)，预留 118.0pt 保证药丸徽章绝不截断
         let is_lighting = z.key == "主要灯带" || z.key == "G 标志";
         let badge_w = if is_lighting { 122.0 } else { 116.0 };
-        let badge_h = 25.0;
+        let badge_h = 30.0;
         let bx = if z.badge_left {
             (ox - badge_w - 24.0).max(12.0)
         } else {
@@ -618,40 +614,11 @@ impl G502MouseCanvas {
         is_bound: bool,
         label: &str,
     ) {
-        // 1. 色彩管线 (Logitech G HUB 原生深空炭黑与青色/电竞霓虹色彩标准)
-        // 选中: Logitech 亮青色 (#00CEFF) 实心/强发光
-        // 悬停: 亮青色边框 + 半透明深青背景
-        // 已绑定: 罗技电竞亮绿 (#10D070 / #2BD980) 强调配置激活
-        // 常规: 深灰炭黑胶囊 (#1E2126) + 柔和边界 (#3A3F47) + 高清晰字色
-        let (stroke_c, tag_bg_c, tag_fg_c, key_fg_c) = if is_selected {
-            (
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 1.0), // #00CEFF
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.04, 0.32, 0.45, 0.95), // 深青底
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.92, 0.98, 1.0, 1.0), // 亮白蓝文字
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.85, 1.0, 1.0),  // 纯青Key标
-            )
-        } else if is_hovered {
-            (
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.18, 0.78, 1.0, 0.95),
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.09, 0.18, 0.26, 0.92),
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.85, 0.94, 1.0, 1.0),
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.35, 0.85, 1.0, 1.0),
-            )
-        } else if is_bound {
-            (
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.169, 0.851, 0.502, 0.95), // 罗技绿 #2BD980
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.08, 0.19, 0.13, 0.90),
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.80, 0.98, 0.88, 1.0),
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.20, 0.92, 0.55, 1.0),
-            )
-        } else {
-            (
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.227, 0.247, 0.278, 1.0), // #3A3F47
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.118, 0.129, 0.149, 0.92), // #1E2126
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.820, 0.840, 0.870, 1.0), // 浅灰中文字
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.550, 0.580, 0.630, 1.0), // 灰蓝键标
-            )
-        };
+        let active = is_selected || is_hovered;
+        let stroke_c = if active { openlogi::accent() } else { openlogi::line() };
+        let tag_bg_c = openlogi::surface();
+        let tag_fg_c = openlogi::text();
+        let key_fg_c = if active || is_bound { openlogi::accent() } else { openlogi::muted() };
 
         // 2. 按键机身热点坐标 (基于高精实机照片按键中心)
         let hx = ox + zone.hotspot.0 * dw;
@@ -678,15 +645,7 @@ impl G502MouseCanvas {
         leader.lineToPoint(NSPoint::new(mid_x, target_y));
         leader.lineToPoint(NSPoint::new(target_x, target_y));
 
-        let leader_color = if is_selected {
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.85)
-        } else if is_hovered {
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.18, 0.78, 1.0, 0.75)
-        } else if is_bound {
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.169, 0.851, 0.502, 0.60)
-        } else {
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.28, 0.31, 0.35, 0.50)
-        };
+        let leader_color = if active || is_bound { openlogi::tint(0.85) } else { openlogi::muted() };
         leader_color.setStroke();
         leader.setLineWidth(if is_selected {
             1.5
@@ -706,9 +665,9 @@ impl G502MouseCanvas {
             );
             let glow_path = NSBezierPath::bezierPathWithOvalInRect(glow_rect);
             let glow_c = if is_selected {
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.35)
+                openlogi::tint(0.35)
             } else {
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.20)
+                openlogi::tint(0.2)
             };
             glow_c.setFill();
             glow_path.fill();
@@ -733,7 +692,7 @@ impl G502MouseCanvas {
         );
         let dot_path = NSBezierPath::bezierPathWithOvalInRect(dot_rect);
         if is_selected {
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.5, 0.95, 1.0, 1.0).setFill();
+            openlogi::accent().setFill();
         } else {
             stroke_c.setFill();
         }
@@ -744,6 +703,10 @@ impl G502MouseCanvas {
             NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(badge_rect, 5.0, 5.0);
         tag_bg_c.setFill();
         badge_path.fill();
+        if active {
+            openlogi::tint(if is_selected { 0.13 } else { 0.06 }).setFill();
+            badge_path.fill();
+        }
 
         stroke_c.setStroke();
         badge_path.setLineWidth(if is_selected { 1.5 } else { 1.0 });
@@ -752,7 +715,7 @@ impl G502MouseCanvas {
         // 7. 徽章内部双段文字: 按键代号 (键标高亮) + 分隔点 + 中文功能名
         let key_font = NSFont::boldSystemFontOfSize(11.0);
         let key_rect = NSRect::new(
-            NSPoint::new(bx + 6.0, by + 3.0),
+            NSPoint::new(bx + 6.0, by + 4.5),
             NSSize::new(badge_w - 12.0, badge_h - 5.0),
         );
         Self::draw_text(zone.key, key_rect, &key_font, &key_fg_c);
@@ -772,7 +735,7 @@ impl G502MouseCanvas {
         );
         let sep_dot_path = NSBezierPath::bezierPathWithOvalInRect(sep_dot_rect);
         let sep_color = if is_selected {
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.70)
+            openlogi::tint(0.7)
         } else {
             NSColor::colorWithSRGBRed_green_blue_alpha(0.40, 0.44, 0.50, 0.60)
         };
@@ -782,7 +745,7 @@ impl G502MouseCanvas {
         let desc_font = NSFont::systemFontOfSize(11.0);
         let desc_x = dot_x + 5.5;
         let desc_rect = NSRect::new(
-            NSPoint::new(desc_x, by + 2.5),
+            NSPoint::new(desc_x, by + 4.5),
             NSSize::new((badge_w - (desc_x - bx) - 4.0).max(10.0), badge_h - 4.0),
         );
         Self::draw_text(label, desc_rect, &desc_font, &tag_fg_c);
