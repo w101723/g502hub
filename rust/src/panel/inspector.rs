@@ -89,8 +89,14 @@ impl<'a> Builder<'a> {
             &names,NSSegmentSwitchTracking::SelectOne,Some(self.target),Some(sel!(editSettings:)),self.mtm);
         s.setTag(tag);
         s.setFrame(self.rect(x,y,w,30.0));
-        for i in 0..labels.len() {
-            let _: () = msg_send![&*s, setWidth: (w - 14.0) / labels.len() as f64, forSegment: i as isize];
+        for (i, label) in labels.iter().enumerate() {
+            // Reserve room for G10/G11 without changing the order of the hardware keys.
+            let width = if tag == 12 {
+                if label.len() == 3 { 45.0 } else { 32.0 }
+            } else {
+                (w - 14.0) / labels.len() as f64
+            };
+            let _: () = msg_send![&*s, setWidth: width, forSegment: i as isize];
         }
         s.setSelectedSegment(0);
         self.view.addSubview(&s);

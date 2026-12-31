@@ -29,13 +29,13 @@ jobs:
             export G502HUB_SNAPSHOT="$RUNNER_TEMP/g502-pages/$theme"
             mkdir -p "$G502HUB_SNAPSHOT"
             ./target/debug/g502hub menubar
-            for page in home tab0 tab1 tab2 tab3 tab4 tab5; do
+            for page in home tab0 tab1 tab2 tab3 tab4 tab5 buttons-top; do
               file="$G502HUB_SNAPSHOT/$page.png"
               test -s "$file"
               sips -g pixelWidth -g pixelHeight "$file"
             done
           done
-          test "$(shasum "$RUNNER_TEMP"/g502-pages/*/*.png | cut -d' ' -f1 | sort -u | wc -l)" -eq 14
+          test "$(shasum "$RUNNER_TEMP"/g502-pages/*/*.png | cut -d' ' -f1 | sort -u | wc -l)" -eq 16
       - uses: actions/upload-artifact@v4
         with:
           name: g502hub-appkit-pages

@@ -21,7 +21,7 @@ thread_local! {
     static SIDE_IMAGE: RefCell<Option<Retained<NSImage>>> = const { RefCell::new(None) };
 }
 
-pub(crate) fn with_top_image<R>(f: impl FnOnce(&NSImage) -> R) -> R {
+fn with_top_image<R>(f: impl FnOnce(&NSImage) -> R) -> R {
     TOP_IMAGE.with(|cell| {
         let mut opt = cell.borrow_mut();
         if opt.is_none() {
@@ -34,7 +34,7 @@ pub(crate) fn with_top_image<R>(f: impl FnOnce(&NSImage) -> R) -> R {
     })
 }
 
-fn with_side_image<R>(f: impl FnOnce(&NSImage) -> R) -> R {
+pub(crate) fn with_side_image<R>(f: impl FnOnce(&NSImage) -> R) -> R {
     SIDE_IMAGE.with(|cell| {
         let mut opt = cell.borrow_mut();
         if opt.is_none() {
@@ -186,7 +186,7 @@ pub const SIDE_KEY_ZONES: &[ZonePolygon] = &[
         points: &[(0.45, 0.54), (0.59, 0.54), (0.59, 0.67), (0.45, 0.67)],
         hotspot: (0.444, 0.528),
         badge_left: true,
-        badge_y_ratio: 0.78,
+        badge_y_ratio: 0.53,
         label_pos: (0.50, 0.88),
         leader_start: (0.52, 0.67),
         leader_end: (0.54, 0.86),
@@ -198,7 +198,7 @@ pub const SIDE_KEY_ZONES: &[ZonePolygon] = &[
         points: &[(0.30, 0.54), (0.44, 0.54), (0.44, 0.67), (0.30, 0.67)],
         hotspot: (0.480, 0.394),
         badge_left: true,
-        badge_y_ratio: 0.50,
+        badge_y_ratio: 0.30,
         label_pos: (0.14, 0.76),
         leader_start: (0.36, 0.65),
         leader_end: (0.24, 0.76),
@@ -210,7 +210,7 @@ pub const SIDE_KEY_ZONES: &[ZonePolygon] = &[
         points: &[(0.57, 0.39), (0.70, 0.39), (0.70, 0.52), (0.57, 0.52)],
         hotspot: (0.345, 0.577),
         badge_left: true,
-        badge_y_ratio: 0.22,
+        badge_y_ratio: 0.76,
         label_pos: (0.76, 0.66),
         leader_start: (0.66, 0.50),
         leader_end: (0.74, 0.66),
@@ -719,8 +719,8 @@ impl G502MouseCanvas {
         // 7. 徽章内部双段文字: 按键代号 (键标高亮) + 分隔点 + 中文功能名
         let key_font = NSFont::boldSystemFontOfSize(11.0);
         let key_rect = NSRect::new(
-            NSPoint::new(bx + 6.0, by + 4.5),
-            NSSize::new(badge_w - 12.0, badge_h - 5.0),
+            NSPoint::new(bx + 6.0, by + 6.5),
+            NSSize::new(badge_w - 12.0, badge_h - 13.0),
         );
         Self::draw_text(zone.key, key_rect, &key_font, &key_fg_c);
 
@@ -749,8 +749,8 @@ impl G502MouseCanvas {
         let desc_font = NSFont::systemFontOfSize(11.0);
         let desc_x = dot_x + 5.5;
         let desc_rect = NSRect::new(
-            NSPoint::new(desc_x, by + 4.5),
-            NSSize::new((badge_w - (desc_x - bx) - 4.0).max(10.0), badge_h - 4.0),
+            NSPoint::new(desc_x, by + 6.5),
+            NSSize::new((badge_w - (desc_x - bx) - 4.0).max(10.0), badge_h - 13.0),
         );
         Self::draw_text(label, desc_rect, &desc_font, &tag_fg_c);
     }

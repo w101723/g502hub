@@ -76,6 +76,7 @@ pub(crate) fn line() -> Retained<NSColor> { rgb(theme().border, 1.) }
 pub(crate) fn text() -> Retained<NSColor> { rgb(theme().text, 1.) }
 pub(crate) fn muted() -> Retained<NSColor> { rgb(theme().muted, 1.) }
 pub(crate) fn accent() -> Retained<NSColor> { rgb(theme().primary, 1.) }
+pub(super) fn preview_accent() -> Retained<NSColor> { rgb(0x93c5fd, 1.) }
 pub(super) fn selected_row() -> Retained<NSColor> { rgb(theme().text, 0.12) }
 pub(crate) fn tint(alpha: f64) -> Retained<NSColor> { rgb(theme().selected, alpha) }
 
@@ -150,6 +151,8 @@ impl Workspace {
         panel.setContentView(Some(&root));
         let home = NSView::initWithFrame(mtm.alloc(), full);
         let detail = NSView::initWithFrame(mtm.alloc(), full);
+        // The window background is outside the cached NSView hierarchy.
+        block(&root, full, &page(), 0.);
         root.addSubview(&detail);
         root.addSubview(&home);
         for page in [&home, &detail] {
@@ -158,18 +161,20 @@ impl Workspace {
         label(&home, frame(54., 621., 100., 25.), "设备", 18., true);
         label(&home, frame(101., 620., 160., 21.), "1 台设备", 12., false);
         label(&home, frame(894., 620., 95., 23.), "G502Hub", 14., true);
-        // Single supported model. The entire device card is a keyboard-accessible button.
-        block(&home, frame(20., 296., 376., 296.), &surface(), 12.);
-        let home_dot = block(&home, frame(38., 561., 8., 8.), &muted(), 4.);
-        let home_link = label(&home, frame(53., 553., 180., 20.), "未连接", 12., false);
-        let home_charge = label(&home, frame(258., 553., 120., 20.), "", 12., false);
+        // A single centered item, as in OpenLogi's carousel layout.
+        let tile = NSView::initWithFrame(mtm.alloc(),frame((WIDTH-376.)/2.,(BODY+STATUS-296.)/2.,376.,296.));
+        home.addSubview(&tile);
+        block(&tile, tile.bounds(), &surface(), 12.);
+        let home_dot = block(&tile, frame(18., 265., 8., 8.), &muted(), 4.);
+        let home_link = label(&tile, frame(33., 257., 180., 20.), "未连接", 12., false);
+        let home_charge = label(&tile, frame(238., 257., 120., 20.), "", 12., false);
         home_charge.setAlignment(NSTextAlignment::Right);
-        let photo = NSImageView::initWithFrame(mtm.alloc(), frame(112., 353., 192., 196.));
-        crate::mouse_canvas::with_top_image(|image| photo.setImage(Some(image)));
-        home.addSubview(&photo);
-        label(&home, frame(36., 313., 295., 24.), "G502 LIGHTSPEED", 16., true);
-        label(&home, frame(355., 312., 22., 28.), "›", 21., false);
-        let card = route(&home, target, frame(20.,296.,376.,296.), "打开 G502 LIGHTSPEED", 3);
+        let photo = NSImageView::initWithFrame(mtm.alloc(), frame(92., 57., 192., 196.));
+        crate::mouse_canvas::with_side_image(|image| photo.setImage(Some(image)));
+        tile.addSubview(&photo);
+        label(&tile, frame(16., 17., 295., 24.), "G502 LIGHTSPEED", 16., true);
+        label(&tile, frame(335., 16., 22., 28.), "›", 21., false);
+        let card = route(&tile, target, tile.bounds(), "打开 G502 LIGHTSPEED", 3);
         let _: () = msg_send![&*card, setTransparent: true];
 
         let back = route(&detail, target, frame(40., 620., 34., 32.), "返回设备列表", -1);

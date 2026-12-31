@@ -777,7 +777,7 @@ declare_class!(
                         NSColor::colorWithSRGBRed_green_blue_alpha(0.55, 0.58, 0.65, 1.0)
                     };
                     let tag_color = if left_active {
-                        PopoverPanel::color_accent()
+                        openlogi::preview_accent()
                     } else {
                         NSColor::colorWithSRGBRed_green_blue_alpha(0.42, 0.45, 0.52, 1.0)
                     };
@@ -870,7 +870,7 @@ declare_class!(
                         NSColor::colorWithSRGBRed_green_blue_alpha(0.55, 0.58, 0.65, 1.0)
                     };
                     let tag_color_r = if right_active {
-                        PopoverPanel::color_accent()
+                        openlogi::preview_accent()
                     } else {
                         NSColor::colorWithSRGBRed_green_blue_alpha(0.42, 0.45, 0.52, 1.0)
                     };
@@ -2480,7 +2480,7 @@ impl PopoverPanel {
             return;
         }
 
-        if stage >= 7 {
+        if stage >= 8 {
             return;
         }
         let delay_ms = if stage == 0 { 2000 } else { 1000 };
@@ -2497,10 +2497,17 @@ impl PopoverPanel {
                 unsafe { h.workspace.check_navigation(); }
                 assert_eq!(h.current_tab.get(), 3);
             });
+        } else if stage == 7 {
+            Self::take_snapshot(&format!("{dir}/buttons-top.png"));
+            std::process::exit(0);
         } else {
             Self::take_snapshot(&format!("{dir}/tab{}.png", stage-1));
         }
-        if stage == 6 { std::process::exit(0); }
+        if stage == 6 {
+            Self::switch_main_tab(3);
+            Self::select_gkey("mouse8", true);
+            return;
+        }
         Self::switch_main_tab(stage as usize);
     }
 
@@ -2566,7 +2573,7 @@ impl PopoverPanel {
             color.setFill();
             disc.fill();
 
-            let rim = NSColor::colorWithWhite_alpha(1.0, 0.35);
+            let rim = openlogi::line();
             rim.setStroke();
             disc.setLineWidth(0.75);
             disc.stroke();
@@ -3370,7 +3377,7 @@ impl PopoverPanel {
                                 ));
                                 row.text_input
                                     .setPlaceholderString(Some(&NSString::from_str(
-                                        "非文字动作；清空后可输入文字",
+                                        "非文字动作",
                                     )));
                                 let text_color = if recorded_keys.is_some() {
                                     Self::color_primary_text()
