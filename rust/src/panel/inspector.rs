@@ -131,7 +131,7 @@ impl Inspector {
         let help = a.label(16.,158.,296.,"",false);
         help.setFrame(a.rect(16.,158.,296.,51.));
         let _: () = msg_send![&*help, setMaximumNumberOfLines: 3isize];
-        let _: () = msg_send![&*help, setLineBreakMode: 0isize];
+        let _: () = msg_send![&*help, setLineBreakMode: 0usize];
         a.label(16.,220.,100.,"单击快捷键",false);
         let normal = a.input(114.,215.,198.,"例如 cmd+c");
         a.label(16.,261.,100.,"G-Shift 层",false);

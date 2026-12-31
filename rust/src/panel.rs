@@ -211,7 +211,7 @@ pub fn hsv_to_rgb(h_deg: f64, s: f64, v: f64) -> [u8; 3] {
 }
 
 // ---------------------------------------------------------------------- //
-// 自定义视图 1: 侧边栏导航行 (图标 + 标题, 选中态蓝底白字)
+// 自定义视图 1: 侧边栏导航行 (图标与标题)
 // ---------------------------------------------------------------------- //
 
 pub struct NavRowIvars {
@@ -1260,7 +1260,7 @@ thread_local! {
 
 static OPEN_REQUEST: AtomicBool = AtomicBool::new(false);
 
-// ---- 调试快照 (G502HUB_SNAPSHOT=<目录> 时, 打开面板后自动对六个标签页截图并退出) ----
+// ---- 调试快照 (G502HUB_SNAPSHOT=<目录> 时, 打开面板后自动对设备首页和六个标签页截图并退出) ----
 // G502HUB_SNAPSHOT_TAB=0..5 可只截指定单页: 连续多页截屏时 layer-backed 视图
 // 的 cacheDisplayInRect 可能返回陈旧画面, 单页单进程截取可规避。
 static SNAPSHOT_PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
