@@ -322,7 +322,8 @@ impl App {
             None => "未知",
         };
         crate::panel::PopoverPanel::sync_rate();
-        crate::panel::PopoverPanel::sync_status(&battery_str, mode_str, snap.dpi);
+        crate::panel::PopoverPanel::sync_status(&battery_str, mode_str, snap.dpi,
+            snap.device_desc.as_deref().filter(|_| snap.battery.is_some()));
 
         let cfg = crate::applications::current(config::load().unwrap_or_else(|_| self.cfg.clone()));
         let binding_text = |key: &str| {
@@ -349,11 +350,11 @@ impl App {
         self.macro_toggle.set_enabled(!recording);
         self.capture_toggle.set_enabled(!recording);
         self.capture_toggle.set_text(if !cfg.hardware_capture {
-            "启用硬件按键接管（实验性）"
+            "启用原生重映射（实验性）"
         } else if capture::active() {
-            "关闭硬件按键接管（生效中）"
+            "关闭原生重映射（生效中）"
         } else {
-            "关闭硬件按键接管（未生效）"
+            "关闭原生重映射（未生效）"
         });
 
         if running {
@@ -935,9 +936,31 @@ impl Core {
                     self.handle_recording_outcome(outcome);
                 }
             }
+            ("macro", "rules") => {
+                if let Ok(cfg) = config::load() {
+                    self.tap.update_bindings(crate::applications::current(cfg).macros);
+                }
+            }
+            ("slots", value) => {
+                let index = value.parse::<u8>().ok();
+                let result = crate::device::get_conn(0).and_then(|dev| {
+                    controller::with_device_lock(|| {
+                        let slots = crate::features::onboard::profiles(&dev, index)?;
+                        if index.is_some() {
+                            let _ = crate::features::rate::access(&dev, None);
+                            let dpi = Dpi::new(&dev).and_then(|d| d.get_dpi()).ok();
+                            if let Ok(mut state) = self.state.lock() { state.snap.dpi = dpi; }
+                        }
+                        Ok(slots)
+                    })
+                });
+                if let Ok(mut state) = crate::panel::SLOTS.lock() {
+                    *state = Some(result.map_err(|e| e.to_string()));
+                }
+            }
             ("macro", "capture") => {
                 match config::update(|cfg| cfg.hardware_capture = !cfg.hardware_capture) {
-                    Ok(()) => self.notify("硬件接管设置已保存，将在下次设备轮询时同步"),
+                    Ok(()) => self.notify("原生重映射设置已保存，将在下次设备轮询时同步"),
                     Err(e) => self.notify(&format!("保存失败: {e}")),
                 }
             }
@@ -977,7 +1000,7 @@ impl Core {
                 if let Ok(mut st) = self.state.lock() {
                     st.dirty = true;
                 }
-                crate::panel::PopoverPanel::sync_macro_ui();
+                // AppKit controls are refreshed by the main-thread pump.
             }
             ("ghub", "quit") => {
                 let _ = std::process::Command::new("osascript")
@@ -1343,7 +1366,7 @@ fn poll_loop(state: Arc<Mutex<State>>, led_sync_pending: Arc<AtomicBool>) {
                     capture::sync(dev, &cfg)
                 });
                 if let Err(e) = result {
-                    crate::macro_engine::mlog(&format!("硬件按键接管: {e}"));
+                    crate::macro_engine::mlog(&format!("原生重映射: {e}"));
                 }
                 if was_active != capture::active() {
                     if let Ok(mut st) = state.lock() {
@@ -1419,7 +1442,8 @@ pub fn run() -> Result<()> {
     })));
     crate::macro_engine::set_global_tap(tap.clone());
 
-    let should_start_macros = cfg.macro_engine_enabled && (cfg.macros.values().any(|m| m.enabled)
+    let snapshot = std::env::var_os("G502HUB_SNAPSHOT").is_some();
+    let should_start_macros = !snapshot && cfg.macro_engine_enabled && (cfg.macros.values().any(|m| m.enabled)
         || (cfg.hardware_capture && !cfg.buttons.is_empty()) || !cfg.applications.is_empty());
     if should_start_macros {
         let granted = accessibility_granted(false);
@@ -1496,6 +1520,7 @@ pub fn run() -> Result<()> {
         let core = core.clone();
         std::thread::spawn(move || {
             while let Ok(id) = rx.recv() {
+                if snapshot { continue; }
                 objc2::rc::autoreleasepool(|_| {
                     core.handle(&id);
                 });
@@ -1543,7 +1568,7 @@ pub fn run() -> Result<()> {
         macro_record_sequence: MenuItem::with_id("macro:record-sequence", "", true, None),
         macro_finish_recording: MenuItem::with_id("macro:finish-recording", "", false, None),
         macro_cancel_recording: MenuItem::with_id("macro:cancel-recording", "", false, None),
-        capture_toggle: MenuItem::with_id("macro:capture", "启用硬件按键接管（实验性）", true, None),
+        capture_toggle: MenuItem::with_id("macro:capture", "启用原生重映射（实验性）", true, None),
         macro_toggle: MenuItem::with_id("macro:toggle", "", true, None),
         last_recording_serial: recording_serial(),
         led_rate_items: Vec::new(),
@@ -1561,7 +1586,8 @@ pub fn run() -> Result<()> {
 
     // 初始化控制中心浮窗
     crate::panel::PopoverPanel::init(mtm);
-    crate::usb_watch::install();
+    app.refresh_menu(&initial_snap);
+    if !snapshot { crate::usb_watch::install(); }
 
     // 调试辅助: G502HUB_AUTO_SHOW=1 时启动即打开控制中心 (用于自动化截图验证)
     if std::env::var("G502HUB_AUTO_SHOW").is_ok() {
@@ -1570,7 +1596,7 @@ pub fn run() -> Result<()> {
 
     let poll_state = state.clone();
     let poll_led_sync = led_sync_pending.clone();
-    std::thread::spawn(move || poll_loop(poll_state, poll_led_sync));
+    if !snapshot { std::thread::spawn(move || poll_loop(poll_state, poll_led_sync)); }
 
     // CFRunLoopTimer:主线程 0.2s 泵一次,经 context 携带 App 指针
     let app_ptr = &mut app as *mut App;

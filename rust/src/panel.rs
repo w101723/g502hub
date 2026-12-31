@@ -7,6 +7,9 @@
 //! - 灯效页: 分区/模式分段 + 机身灯效预览 + 宝石色板 + 亮度/速率行
 //! - 宏页: NSSwitch 引擎开关 + 状态圆点 + 按键绑定行列表 + 录制操作条
 
+mod settings;
+mod inspector;
+pub(crate) use inspector::SLOTS;
 use crate::controller::{self, TargetZone};
 use crate::features::led;
 use crate::mouse_canvas::{CanvasMode, G502MouseCanvas};
@@ -325,18 +328,8 @@ declare_class!(
                 if sel {
                     let path =
                         NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 8.0, 8.0);
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.047, 0.169, 0.231, 0.95).setFill();
+                    NSColor::colorWithSRGBRed_green_blue_alpha(0.16, 0.33, 0.44, 0.82).setFill();
                     path.fill();
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 0.65).setStroke();
-                    path.setLineWidth(1.0);
-                    path.stroke();
-
-                    // 左侧罗技青活力指示条 (强化选中感，垂直居中)
-                    let bar_h = 24.0;
-                    let bar_rect = NSRect::new(NSPoint::new(3.5, cy - bar_h * 0.5), NSSize::new(3.5, bar_h));
-                    let bar = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bar_rect, 1.75, 1.75);
-                    PopoverPanel::color_accent().setFill();
-                    bar.fill();
                 } else if hov {
                     let path =
                         NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 8.0, 8.0);
@@ -779,7 +772,7 @@ declare_class!(
                     if left_active {
                         NSColor::colorWithSRGBRed_green_blue_alpha(0.045, 0.160, 0.220, 0.95).setFill();
                         left_path.fill();
-                        NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 0.85).setStroke();
+                        NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.85).setStroke();
                         left_path.setLineWidth(1.5);
                         left_path.stroke();
                     } else {
@@ -874,7 +867,7 @@ declare_class!(
                     if right_active {
                         NSColor::colorWithSRGBRed_green_blue_alpha(0.045, 0.160, 0.220, 0.95).setFill();
                         right_path.fill();
-                        NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 0.85).setStroke();
+                        NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.85).setStroke();
                         right_path.setLineWidth(1.5);
                         right_path.stroke();
                     } else {
@@ -1024,6 +1017,11 @@ declare_class!(
     impl DeclaredClass for PanelDispatcher {}
 
     unsafe impl PanelDispatcher {
+        #[method(editSettings:)]
+        fn edit_settings(&self, sender: &NSControl) {
+            inspector::dispatch(unsafe { sender.tag() });
+        }
+
         #[method(g502Activated:)]
         fn activated(&self, _notification: Option<&objc2_foundation::NSNotification>) {
             publish_frontmost();
@@ -1114,10 +1112,7 @@ declare_class!(
         #[method(onToggleMacroEngine:)]
         fn on_toggle_macro_engine(&self, _sender: Option<&NSSwitch>) {
             crate::menubar::dispatch_menu_action("macro:toggle");
-            std::thread::spawn(|| {
-                std::thread::sleep(std::time::Duration::from_millis(60));
-                PopoverPanel::sync_macro_ui();
-            });
+            // The menu worker marks the AppKit snapshot dirty after completion.
         }
 
         #[method(onTextInputEnded:)]
@@ -1225,6 +1220,13 @@ struct GKeyRow {
 }
 
 struct PanelHolder {
+    inspector: inspector::Inspector,
+    heading: Retained<NSTextField>,
+    caption: Retained<NSTextField>,
+    connection: Retained<NSTextField>,
+    connection_dot: Retained<NSBox>,
+    rate_info: Retained<NSTextField>,
+    dpi_info: Retained<NSTextField>,
     panel: Retained<G502KeyPanel>,
     battery_icon: Retained<NSImageView>,
     battery_label: Retained<NSTextField>,
@@ -1273,8 +1275,8 @@ thread_local! {
 
 static OPEN_REQUEST: AtomicBool = AtomicBool::new(false);
 
-// ---- 调试快照 (G502HUB_SNAPSHOT=<目录> 时, 打开面板后自动对三个标签页截图并退出) ----
-// G502HUB_SNAPSHOT_TAB=0|1|2 可只截指定单页: 连续多页截屏时 layer-backed 视图
+// ---- 调试快照 (G502HUB_SNAPSHOT=<目录> 时, 打开面板后自动对六个标签页截图并退出) ----
+// G502HUB_SNAPSHOT_TAB=0..5 可只截指定单页: 连续多页截屏时 layer-backed 视图
 // 的 cacheDisplayInRect 可能返回陈旧画面, 单页单进程截取可规避。
 static SNAPSHOT_PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 static SNAPSHOT_TAB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -1344,12 +1346,12 @@ impl PopoverPanel {
 
     /// 辅助文字 #6E6E73
     pub fn color_secondary_text() -> Retained<NSColor> {
-        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.643, 0.690, 0.737, 1.0) }
+        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.721, 0.761, 0.805, 1.0) }
     }
 
     /// 强调蓝 #007AFF
     pub fn color_accent() -> Retained<NSColor> {
-        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 1.0) }
+        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 1.0) }
     }
 
     /// 罗技 / macOS 活力蓝 (兼容旧命名)
@@ -1381,17 +1383,17 @@ impl PopoverPanel {
 
     /// 卡片描边 #26292E
     fn color_card_line() -> Retained<NSColor> {
-        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.149, 0.161, 0.180, 1.0) }
+        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.205, 0.220, 0.246, 1.0) }
     }
 
     /// 主窗口底色 #111216
     fn color_window_bg() -> Retained<NSColor> {
-        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.067, 0.071, 0.086, 1.0) }
+        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.105, 0.115, 0.133, 1.0) }
     }
 
     /// 侧边栏底色 #0B0C0E
     fn color_sidebar_bg() -> Retained<NSColor> {
-        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.043, 0.047, 0.055, 1.0) }
+        unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(0.085, 0.095, 0.112, 1.0) }
     }
 
     pub fn init(mtm: MainThreadMarker) {
@@ -1452,7 +1454,7 @@ impl PopoverPanel {
             let nil = std::ptr::null_mut::<objc2::runtime::AnyObject>();
             let _: () = msg_send![center, addObserver: &*dispatcher, selector: sel!(g502Wake:),
                 name: &*NSString::from_str("NSWorkspaceDidWakeNotification"), object: nil];
-            if crate::config::load().is_ok_and(|c| !c.applications.is_empty()) {
+            {
                 let _: () = msg_send![center, addObserver: &*dispatcher, selector: sel!(g502Activated:),
                     name: &*NSString::from_str("NSWorkspaceDidActivateApplicationNotification"), object: nil];
                 publish_frontmost();
@@ -1500,7 +1502,7 @@ impl PopoverPanel {
         unsafe {
             sidebar_box.setBoxType(NSBoxType::NSBoxCustom);
             sidebar_box.setCornerRadius(12.0);
-            sidebar_box.setBorderWidth(1.0);
+            sidebar_box.setBorderWidth(0.0);
             sidebar_box.setBorderColor(&Self::color_card_line());
             sidebar_box.setFillColor(&Self::color_sidebar_bg());
             sidebar_box.setContentViewMargins(NSSize::new(12.0, 14.0));
@@ -1558,7 +1560,7 @@ impl PopoverPanel {
             logo_box.setBoxType(NSBoxType::NSBoxCustom);
             logo_box.setCornerRadius(8.0);
             logo_box.setBorderWidth(1.0);
-            let border_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 0.45);
+            let border_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.45);
             logo_box.setBorderColor(&border_c);
             let bg_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.063, 0.075, 0.095, 1.0);
             logo_box.setFillColor(&bg_c);
@@ -1679,11 +1681,14 @@ impl PopoverPanel {
             sidebar_stack.addArrangedSubview(&nav_gap2);
         }
 
-        // 3 个导航行: DPI / 灯效 / 宏·文字 (44pt 舒适电竞导航条，8pt 间距)
-        let nav_specs: [(&str, &str, usize); 3] = [
-            ("speedometer", "DPI 灵敏度", 0),
-            ("lightbulb", "LIGHTSYNC 灯效", 1),
-            ("keyboard", "按键指派与宏", 2),
+        // Device settings and per-application overrides.
+        let nav_specs: [(&str, &str, usize); 6] = [
+            ("speedometer", "指针与报告率", 0),
+            ("lightbulb", "灯光效果", 1),
+            ("keyboard", "宏与文字", 2),
+            ("computermouse", "按键动作", 3),
+            ("square.grid.2x2", "应用配置", 4),
+            ("memorychip", "板载内存", 5),
         ];
         let mut nav_rows = Vec::new();
         for (i, (symbol, title, tag)) in nav_specs.iter().enumerate() {
@@ -1705,7 +1710,7 @@ impl PopoverPanel {
                     .setActive(true);
                 sidebar_stack.addArrangedSubview(&row);
             }
-            if i < 2 {
+            if i + 1 < nav_specs.len() {
                 let row_gap = unsafe { NSView::new(mtm) };
                 unsafe {
                     row_gap
@@ -1757,9 +1762,9 @@ impl PopoverPanel {
             info_box.setBoxType(NSBoxType::NSBoxCustom);
             info_box.setCornerRadius(8.0);
             info_box.setBorderWidth(1.0);
-            let border_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.149, 0.161, 0.180, 1.0);
+            let border_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.205, 0.220, 0.246, 1.0);
             info_box.setBorderColor(&border_c);
-            let bg_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.055, 0.059, 0.071, 1.0);
+            let bg_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.118, 0.132, 0.156, 1.0);
             info_box.setFillColor(&bg_c);
             info_box.setContentViewMargins(NSSize::new(10.0, 8.0));
             info_box
@@ -1768,7 +1773,7 @@ impl PopoverPanel {
                 .setActive(true);
             info_box
                 .heightAnchor()
-                .constraintEqualToConstant(58.0)
+                .constraintEqualToConstant(72.0)
                 .setActive(true);
             sidebar_stack.addArrangedSubview(&info_box);
         }
@@ -1793,7 +1798,7 @@ impl PopoverPanel {
             dot_view.setBoxType(NSBoxType::NSBoxCustom);
             dot_view.setCornerRadius(3.5);
             dot_view.setBorderWidth(0.0);
-            dot_view.setFillColor(&Self::color_success_green());
+            dot_view.setFillColor(&Self::color_idle_gray());
             dot_view
                 .widthAnchor()
                 .constraintEqualToConstant(7.0)
@@ -1804,7 +1809,7 @@ impl PopoverPanel {
                 .setActive(true);
             status_row.addArrangedSubview(&dot_view);
         }
-        let status_label = unsafe { NSTextField::labelWithString(&NSString::from_str("LIGHTSPEED 无线"), mtm) };
+        let status_label = unsafe { NSTextField::labelWithString(&NSString::from_str("等待连接"), mtm) };
         unsafe {
             status_label.setFont(Some(&NSFont::boldSystemFontOfSize(11.0)));
             status_label.setTextColor(Some(&Self::color_primary_text()));
@@ -1812,7 +1817,7 @@ impl PopoverPanel {
         }
 
         let sensor_label = unsafe {
-            NSTextField::labelWithString(&NSString::from_str("HERO 25K 传感器 · 1ms"), mtm)
+            NSTextField::labelWithString(&NSString::from_str("报告率  —"), mtm)
         };
         unsafe {
             sensor_label.setFont(Some(&NSFont::systemFontOfSize(9.5)));
@@ -1821,7 +1826,7 @@ impl PopoverPanel {
         }
 
         let mem_label = unsafe {
-            NSTextField::labelWithString(&NSString::from_str("板载模式支持 · 1000Hz"), mtm)
+            NSTextField::labelWithString(&NSString::from_str("灵敏度  —"), mtm)
         };
         unsafe {
             mem_label.setFont(Some(&NSFont::systemFontOfSize(9.0)));
@@ -1877,7 +1882,7 @@ impl PopoverPanel {
             title_col.setSpacing(1.0);
         }
         let title_label =
-            unsafe { NSTextField::labelWithString(&NSString::from_str("G502 LIGHTSPEED"), mtm) };
+            unsafe { NSTextField::labelWithString(&NSString::from_str("指针与报告率"), mtm) };
         unsafe {
             title_label.setFont(Some(&NSFont::boldSystemFontOfSize(16.0)));
             title_label.setTextColor(Some(&Self::color_primary_text()));
@@ -1885,7 +1890,7 @@ impl PopoverPanel {
         }
         let subtitle_label = unsafe {
             NSTextField::labelWithString(
-                &NSString::from_str("HERO 25K 传感器 · 最高 25,600 DPI"),
+                &NSString::from_str("选择档位或拖动滑块调节指针速度"),
                 mtm,
             )
         };
@@ -1901,7 +1906,7 @@ impl PopoverPanel {
             header_row.addArrangedSubview(&header_spacer);
         }
 
-        // 视角切换: 顶部视角 (G7–G11) / 侧面视角 (G4–G6)
+        // 视角切换: 顶部  G7–G11 / 侧面  G4–G6
         let view_labels = NSArray::from_vec(vec![
             NSString::from_str("顶部视角 (G7–G11)"),
             NSString::from_str("侧面视角 (G4–G6)"),
@@ -1978,10 +1983,10 @@ impl PopoverPanel {
         unsafe {
             diagram_box.setBoxType(NSBoxType::NSBoxCustom);
             diagram_box.setCornerRadius(12.0);
-            diagram_box.setBorderWidth(1.0);
+            diagram_box.setBorderWidth(0.0);
             diagram_box.setBorderColor(&Self::color_card_line());
             diagram_box.setFillColor(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                0.075, 0.078, 0.090, 1.0,
+                0.123, 0.138, 0.163, 1.0,
             ));
             diagram_box.setContentViewMargins(NSSize::new(8.0, 8.0));
             diagram_box
@@ -2023,7 +2028,7 @@ impl PopoverPanel {
             drawer_box.setBorderWidth(1.0);
             drawer_box.setBorderColor(&Self::color_card_line());
             drawer_box.setFillColor(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                0.094, 0.098, 0.114, 1.0,
+                0.142, 0.153, 0.177, 1.0,
             ));
             drawer_box.setContentViewMargins(NSSize::new(card_lr, 14.0));
             drawer_box
@@ -2259,9 +2264,9 @@ impl PopoverPanel {
             tip_box.setBoxType(NSBoxType::NSBoxCustom);
             tip_box.setCornerRadius(9.0);
             tip_box.setBorderWidth(1.0);
-            let border_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 0.20);
+            let border_c = NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.20);
             tip_box.setBorderColor(&border_c);
-            let tip_bg = NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 0.08);
+            let tip_bg = NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.08);
             tip_box.setFillColor(&tip_bg);
             tip_box.setContentViewMargins(NSSize::new(12.0, 8.0));
             tip_box
@@ -2298,7 +2303,7 @@ impl PopoverPanel {
         let tip_label = unsafe {
             NSTextField::labelWithString(
                 &NSString::from_str(
-                    "使用鼠标左侧的 G8 / G7 键可在档位间即时加减切换；点击上方档位也可直接选定。",
+                    "按住临时降低 DPI？打开「按键动作」，选择 G6 并设置 DPI Shift。",
                 ),
                 mtm,
             )
@@ -2994,7 +2999,11 @@ impl PopoverPanel {
             );
         }
 
+        let inspector = unsafe { inspector::Inspector::new(mtm,&dispatcher,&drawer_container) };
         let holder = PanelHolder {
+            inspector, heading: title_label, caption: subtitle_label,
+            connection: status_label, connection_dot: dot_view,
+            rate_info: sensor_label, dpi_info: mem_label,
             panel,
             battery_icon,
             battery_label,
@@ -3045,7 +3054,7 @@ impl PopoverPanel {
         }
         if let Ok(tab) = std::env::var("G502HUB_SNAPSHOT_TAB") {
             if let Ok(tab) = tab.parse::<usize>() {
-                let _ = SNAPSHOT_TAB.set(tab.min(2));
+                let _ = SNAPSHOT_TAB.set(tab.min(5));
             }
         }
     }
@@ -3114,7 +3123,7 @@ impl PopoverPanel {
             return;
         }
 
-        if stage >= 3 {
+        if stage >= 6 {
             return;
         }
         let delay_ms = if stage == 0 { 2000 } else { 1000 };
@@ -3128,7 +3137,7 @@ impl PopoverPanel {
         eprintln!("snapshot saved: {file}");
         match stage {
             0 => Self::switch_main_tab(1),
-            1 => Self::switch_main_tab(2),
+            1..=4 => Self::switch_main_tab(stage as usize + 1),
             _ => std::process::exit(0),
         }
     }
@@ -3173,7 +3182,7 @@ impl PopoverPanel {
             // 外层选中指示对焦环 (电竞罗技青)
             let ring_rect = NSRect::new(NSPoint::new(1.0, 1.0), NSSize::new(24.0, 24.0));
             let ring = NSBezierPath::bezierPathWithOvalInRect(ring_rect);
-            let ring_color = NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 1.0);
+            let ring_color = NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 1.0);
             ring_color.setStroke();
             ring.setLineWidth(2.0);
             ring.stroke();
@@ -3208,7 +3217,7 @@ impl PopoverPanel {
     pub fn switch_main_tab(tab_idx: usize) {
         HOLDER.with(|cell| {
             if let Some(h) = cell.borrow().as_ref() {
-                let tab_idx = tab_idx.min(2);
+                let tab_idx = tab_idx.min(5);
                 h.current_tab.set(tab_idx);
 
                 h.dpi_stack.setHidden(tab_idx != 0);
@@ -3220,6 +3229,7 @@ impl PopoverPanel {
                 }
 
                 h.mouse_canvas.set_tab(tab_idx);
+                unsafe { h.inspector.show(h,tab_idx); }
                 if tab_idx == 1 {
                     unsafe {
                         h.mouse_view_control.setSelectedSegment(0);
@@ -3274,7 +3284,15 @@ impl PopoverPanel {
                 });
                 h.mouse_canvas.set_selected_key(Some(gk.name.to_string()));
 
-                if focus_editor {
+                if focus_editor && !matches!(h.current_tab.get(),2..=4) {
+                    Self::switch_main_tab(3);
+                }
+                if focus_editor && matches!(h.current_tab.get(),3|4) {
+                    unsafe { h.inspector.select(h.current_tab.get(),gk.id); }
+                    h.mouse_canvas.set_mode(if top { CanvasMode::Top } else { CanvasMode::Side });
+                    unsafe { h.mouse_view_control.setSelectedSegment(segment); }
+                    h.mouse_canvas.set_selected_key(Some(gk.name.to_string()));
+                } else if focus_editor {
                     PopoverPanel::switch_main_tab(2);
                     if let Some(row) = h.gkey_rows.iter().find(|row| row.key_id == gk.id) {
                         unsafe {
@@ -3292,7 +3310,6 @@ impl PopoverPanel {
         OPEN_REQUEST.store(true, Ordering::SeqCst);
     }
 
-    /// 在主线程 pump 周期消费弹窗请求
     fn show_rate(ctrl: &NSSegmentedControl) {
         let (bits, current) = crate::features::rate::cached();
         let hz = crate::features::rate::HZ;
@@ -3800,11 +3817,26 @@ impl PopoverPanel {
         });
     }
 
-    pub fn sync_status(battery_text: &str, mode_text: &str, dpi: Option<u16>) {
+    pub fn sync_status(battery_text: &str, mode_text: &str, dpi: Option<u16>, desc: Option<&str>) {
         HOLDER.with(|cell| {
             if let Some(h) = cell.borrow().as_ref() {
                 unsafe {
                     Self::sync_battery_ui(h, battery_text);
+                    let connected = desc.is_some();
+                    let link = match desc {
+                        Some(s) if s.contains("USB 有线") => "USB 有线",
+                        Some(_) => "LIGHTSPEED 无线",
+                        None => "未连接",
+                    };
+                    h.connection.setStringValue(&NSString::from_str(link));
+                    let dot = if connected {Self::color_success_green()} else {Self::color_idle_gray()};
+                    h.connection_dot.setFillColor(&dot);
+                    let (_, hz) = crate::features::rate::cached();
+                    let rate = if connected && hz>0 {format!("报告率   {hz} Hz")} else {"报告率   —".into()};
+                    h.rate_info.setStringValue(&NSString::from_str(&rate));
+                    let sensitivity = dpi.filter(|_| connected).map(|d|format!("灵敏度   {d} DPI")).unwrap_or_else(||"灵敏度   —".into());
+                    h.dpi_info.setStringValue(&NSString::from_str(&sensitivity));
+                    h.inspector.status(connected,mode_text);
                     h.mode_label.setStringValue(&NSString::from_str(mode_text));
                     h.mode_label
                         .setTextColor(Some(&Self::color_secondary_text()));
@@ -3903,20 +3935,6 @@ impl PopoverPanel {
     }
 
     pub fn sync_macro_ui() {
-        let clicked_key = HOLDER.with(|cell| {
-            cell.borrow()
-                .as_ref()
-                .and_then(|h| h.mouse_canvas.take_clicked_key())
-        });
-        if let Some(name) = clicked_key {
-            if let Some(gk) = crate::macro_engine::G_KEYS
-                .iter()
-                .find(|gk| gk.name == name)
-            {
-                Self::select_gkey(gk.id, true);
-            }
-        }
-
         HOLDER.with(|cell| {
             if let Some(h) = cell.borrow().as_ref() {
                 let running = crate::macro_engine::is_tap_running();
@@ -3939,8 +3957,12 @@ impl PopoverPanel {
                     };
                     h.macro_status_dot.setFillColor(&dot_color);
 
+                    let saved = crate::config::load().unwrap_or_default();
                     for row in &h.gkey_rows {
-                        let binding = crate::macro_engine::get_binding_for_key(row.key_id);
+                        if saved.buttons.contains_key(row.key_id) {
+                            if let Some(name) = Self::gkey_name_for_id(row.key_id) { bound_keys.insert(name.to_string()); }
+                        }
+                        let binding = saved.macros.get(row.key_id).cloned();
                         if Self::active_editor(&row.text_input).is_some()
                             && binding
                                 .as_ref()
@@ -4004,7 +4026,9 @@ impl PopoverPanel {
                         }
                         row.record_btn.setEnabled(!is_recording);
                     }
-                    h.mouse_canvas.set_bound_keys(bound_keys);
+                    let labels = inspector::labels(&saved);
+                    bound_keys.extend(labels.keys().cloned());
+                    h.mouse_canvas.set_bindings(bound_keys,labels);
 
                     h.macro_rec_seq_btn.setEnabled(!is_recording);
                     h.macro_rec_cancel_btn.setEnabled(is_recording);
@@ -4134,6 +4158,10 @@ fn publish_frontmost() {
         if app.is_null() { return; }
         let id: *mut NSString = msg_send![app, bundleIdentifier];
         let bundle = id.as_ref().map(|s| s.to_string()).unwrap_or_default();
+        let pid: i32 = msg_send![app, processIdentifier];
+        if pid != std::process::id() as i32 && !bundle.is_empty() {
+            crate::applications::remember_recent(&bundle);
+        }
         crate::menubar::dispatch_menu_action(&format!("foreground:{bundle}"));
     }
 }

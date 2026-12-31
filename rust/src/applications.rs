@@ -87,3 +87,10 @@ fn overlay_is_reversible_and_never_changes_defaults() {
     assert_eq!(overlay(cfg.clone(), "other").desired_dpi, Some(1600));
     assert_eq!(cfg.rate_hz, None);
 }
+
+// Keep only the last non-G502Hub bundle in memory for the profile editor.
+static RECENT: Mutex<String> = Mutex::new(String::new());
+pub fn remember_recent(bundle: &str) {
+    if let Ok(mut recent) = RECENT.lock() { *recent = bundle.to_owned(); }
+}
+pub fn recent() -> String { RECENT.lock().map(|b| b.clone()).unwrap_or_default() }

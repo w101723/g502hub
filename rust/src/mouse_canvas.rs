@@ -15,7 +15,7 @@ use objc2_foundation::{
     MainThreadMarker, NSData, NSMutableDictionary, NSPoint, NSRect, NSSize, NSString,
 };
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashSet,HashMap};
 
 const TOP_PNG: &[u8] = include_bytes!("../assets/g502_top.png");
 const SIDE_PNG: &[u8] = include_bytes!("../assets/g502_side.png");
@@ -170,7 +170,7 @@ pub const TOP_KEY_ZONES: &[ZonePolygon] = &[
     // G9: 滚轮后方按键 (默认电量/配置切换)
     ZonePolygon {
         key: "G9",
-        desc: "⚡️电量",
+        desc: "模式切换",
         points: &[(0.44, 0.54), (0.56, 0.54), (0.56, 0.64), (0.44, 0.64)],
         hotspot: (0.541, 0.481),
         badge_left: false,
@@ -270,7 +270,7 @@ pub struct MouseCanvasIvars {
     pub hovered_key: RefCell<Option<String>>,
     pub selected_key: RefCell<Option<String>>,
     pub bound_keys: RefCell<HashSet<String>>,
-    pub clicked_key: RefCell<Option<String>>,
+    pub labels: RefCell<HashMap<String,String>>,
     pub tracking_area: RefCell<Option<Retained<NSTrackingArea>>>,
     pub tab_idx: Cell<usize>,
 }
@@ -282,7 +282,7 @@ impl Default for MouseCanvasIvars {
             hovered_key: RefCell::new(None),
             selected_key: RefCell::new(None),
             bound_keys: RefCell::new(HashSet::new()),
-            clicked_key: RefCell::new(None),
+            labels: RefCell::new(HashMap::new()),
             tracking_area: RefCell::new(None),
             tab_idx: Cell::new(0),
         }
@@ -388,8 +388,7 @@ declare_class!(
             let tab_idx = self.ivars().tab_idx.get();
             if let Some(key) = Self::resolve_hit(mode, w, h, local_pt, tab_idx) {
                 let key_str = key.to_string();
-                *self.ivars().selected_key.borrow_mut() = Some(key_str.clone());
-                *self.ivars().clicked_key.borrow_mut() = Some(key_str);
+                *self.ivars().selected_key.borrow_mut() = Some(key_str);
                 unsafe { self.setNeedsDisplay(true) };
                 if tab_idx == 1 {
                     match key {
@@ -420,40 +419,19 @@ declare_class!(
             let mode = *self.ivars().mode.borrow();
             let hovered = self.ivars().hovered_key.borrow().clone();
             let selected = self.ivars().selected_key.borrow().clone();
-            let bound_set = self.ivars().bound_keys.borrow().clone();
+            let bound_set = self.ivars().bound_keys.borrow();
+            let labels = self.ivars().labels.borrow();
 
             unsafe {
                 // 1. G HUB 原生深空炭黑画布底板 (#131417) 与精致微光切角微边框 (#26292E)
                 let bg_path =
                     NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 10.0, 10.0);
                 let bg_color =
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.075, 0.078, 0.090, 1.0);
+                    NSColor::colorWithSRGBRed_green_blue_alpha(0.123, 0.138, 0.163, 1.0);
                 bg_color.setFill();
                 bg_path.fill();
 
-                let rim_color =
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.149, 0.161, 0.180, 1.0);
-                rim_color.setStroke();
-                bg_path.setLineWidth(1.0);
-                bg_path.stroke();
-
-                // 2. 居中鼠标机身背光光晕 (微弱电竞蓝青环境光晕，强化空间层次)
                 let (dw, dh, ox, oy) = calc_viewport(w, h, mode);
-                let center_x = ox + dw * 0.5;
-                let center_y = oy + dh * 0.5;
-                let aura_w = dw * 0.75;
-                let aura_h = dh * 0.75;
-                let aura_rect = NSRect::new(
-                    NSPoint::new(center_x - aura_w * 0.5, center_y - aura_h * 0.5),
-                    NSSize::new(aura_w, aura_h),
-                );
-                let aura_path = NSBezierPath::bezierPathWithOvalInRect(aura_rect);
-                let aura_color =
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.80, 1.0, 0.035);
-                aura_color.setFill();
-                aura_path.fill();
-
-                // 3. 绘制 G502 原生高精实机机身渲染图
                 let img_rect = NSRect::new(NSPoint::new(ox, oy), NSSize::new(dw, dh));
                 match mode {
                     CanvasMode::Top => {
@@ -485,7 +463,8 @@ declare_class!(
                     let is_hov = hovered.as_deref() == Some(z.key);
                     let is_bnd = bound_set.contains(z.key);
 
-                    Self::draw_zone(w, dw, dh, ox, oy, z, is_sel, is_hov, is_bnd);
+                    let label = labels.get(z.key).map(String::as_str).unwrap_or(z.desc);
+                    Self::draw_zone(w, dw, dh, ox, oy, z, is_sel, is_hov, is_bnd, label);
                 }
             }
         }
@@ -533,14 +512,11 @@ impl G502MouseCanvas {
     }
 
     /// 设置有宏绑定的按键集合 (用于高亮/标记已配置宏的按键)
-    pub fn set_bound_keys(&self, keys: HashSet<String>) {
+    pub fn set_bindings(&self, keys: HashSet<String>, labels: HashMap<String,String>) {
+        if *self.ivars().bound_keys.borrow() == keys && *self.ivars().labels.borrow() == labels { return; }
         *self.ivars().bound_keys.borrow_mut() = keys;
+        *self.ivars().labels.borrow_mut() = labels;
         unsafe { self.setNeedsDisplay(true) };
-    }
-
-    /// 消费取走最后一次被点击的按键，无外部副作用
-    pub fn take_clicked_key(&self) -> Option<String> {
-        self.ivars().clicked_key.borrow_mut().take()
     }
 
     /// 计算指定按键在画布中的药丸徽章外接矩形
@@ -554,8 +530,8 @@ impl G502MouseCanvas {
     ) -> NSRect {
         // 灯效分区名称较长 (主要灯带 4 字 + 描述 3 字)，预留 118.0pt 保证药丸徽章绝不截断
         let is_lighting = z.key == "主要灯带" || z.key == "G 标志";
-        let badge_w = if is_lighting { 118.0 } else { 96.0 };
-        let badge_h = 22.0;
+        let badge_w = if is_lighting { 122.0 } else { 116.0 };
+        let badge_h = 25.0;
         let bx = if z.badge_left {
             (ox - badge_w - 24.0).max(12.0)
         } else {
@@ -640,6 +616,7 @@ impl G502MouseCanvas {
         is_selected: bool,
         is_hovered: bool,
         is_bound: bool,
+        label: &str,
     ) {
         // 1. 色彩管线 (Logitech G HUB 原生深空炭黑与青色/电竞霓虹色彩标准)
         // 选中: Logitech 亮青色 (#00CEFF) 实心/强发光
@@ -648,7 +625,7 @@ impl G502MouseCanvas {
         // 常规: 深灰炭黑胶囊 (#1E2126) + 柔和边界 (#3A3F47) + 高清晰字色
         let (stroke_c, tag_bg_c, tag_fg_c, key_fg_c) = if is_selected {
             (
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 1.0), // #00CEFF
+                NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 1.0), // #00CEFF
                 NSColor::colorWithSRGBRed_green_blue_alpha(0.04, 0.32, 0.45, 0.95), // 深青底
                 NSColor::colorWithSRGBRed_green_blue_alpha(0.92, 0.98, 1.0, 1.0), // 亮白蓝文字
                 NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.85, 1.0, 1.0),  // 纯青Key标
@@ -702,7 +679,7 @@ impl G502MouseCanvas {
         leader.lineToPoint(NSPoint::new(target_x, target_y));
 
         let leader_color = if is_selected {
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 0.85)
+            NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.85)
         } else if is_hovered {
             NSColor::colorWithSRGBRed_green_blue_alpha(0.18, 0.78, 1.0, 0.75)
         } else if is_bound {
@@ -729,9 +706,9 @@ impl G502MouseCanvas {
             );
             let glow_path = NSBezierPath::bezierPathWithOvalInRect(glow_rect);
             let glow_c = if is_selected {
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 0.35)
+                NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.35)
             } else {
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 0.20)
+                NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.20)
             };
             glow_c.setFill();
             glow_path.fill();
@@ -773,7 +750,7 @@ impl G502MouseCanvas {
         badge_path.stroke();
 
         // 7. 徽章内部双段文字: 按键代号 (键标高亮) + 分隔点 + 中文功能名
-        let key_font = NSFont::boldSystemFontOfSize(10.0);
+        let key_font = NSFont::boldSystemFontOfSize(11.0);
         let key_rect = NSRect::new(
             NSPoint::new(bx + 6.0, by + 3.0),
             NSSize::new(badge_w - 12.0, badge_h - 5.0),
@@ -795,20 +772,20 @@ impl G502MouseCanvas {
         );
         let sep_dot_path = NSBezierPath::bezierPathWithOvalInRect(sep_dot_rect);
         let sep_color = if is_selected {
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.808, 1.0, 0.70)
+            NSColor::colorWithSRGBRed_green_blue_alpha(0.37, 0.82, 0.98, 0.70)
         } else {
             NSColor::colorWithSRGBRed_green_blue_alpha(0.40, 0.44, 0.50, 0.60)
         };
         sep_color.setFill();
         sep_dot_path.fill();
 
-        let desc_font = NSFont::systemFontOfSize(10.0);
+        let desc_font = NSFont::systemFontOfSize(11.0);
         let desc_x = dot_x + 5.5;
         let desc_rect = NSRect::new(
             NSPoint::new(desc_x, by + 2.5),
             NSSize::new((badge_w - (desc_x - bx) - 4.0).max(10.0), badge_h - 4.0),
         );
-        Self::draw_text(zone.desc, desc_rect, &desc_font, &tag_fg_c);
+        Self::draw_text(label, desc_rect, &desc_font, &tag_fg_c);
     }
 
     /// 构建文本绘制属性字典 (字体 + 前景色)

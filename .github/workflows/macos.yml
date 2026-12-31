@@ -20,3 +20,23 @@ jobs:
           persist-credentials: false
       - run: cargo test --locked -- --test-threads=1
       - run: cargo build --locked
+      - name: Check all six AppKit pages without hardware
+        timeout-minutes: 2
+        run: |
+          set -eu
+          export HOME="$(mktemp -d)"
+          export G502HUB_SNAPSHOT="$RUNNER_TEMP/g502-pages"
+          mkdir -p "$G502HUB_SNAPSHOT"
+          ./target/debug/g502hub menubar
+          for i in 0 1 2 3 4 5; do
+            file="$G502HUB_SNAPSHOT/tab$i.png"
+            test -s "$file"
+            sips -g pixelWidth -g pixelHeight "$file"
+          done
+          test "$(shasum "$G502HUB_SNAPSHOT"/*.png | cut -d' ' -f1 | sort -u | wc -l)" -eq 6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g502hub-appkit-pages
+          path: ${{ runner.temp }}/g502-pages/*.png
+          retention-days: 7
+          if-no-files-found: error
