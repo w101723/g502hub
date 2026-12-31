@@ -2487,3 +2487,45 @@ mod tests {
         *GLOBAL_BINDINGS.write().unwrap() = None;
     }
 }
+
+pub fn valid_hold(spec: &str) -> bool { parse_combo(spec).is_ok() }
+
+pub fn hold_combo(spec: &str, down: bool) -> Result<()> {
+    let (flags, code) = parse_combo(spec)?;
+    let modifiers = modifier_events(flags);
+    let mut active = 0;
+    if down {
+        let result = (|| -> Result<()> {
+            for &(flag, key) in &modifiers {
+                active |= flag;
+                unsafe { post_keyboard_event(key, true, active)?; }
+            }
+            unsafe { post_keyboard_event(code, true, flags) }
+        })();
+        if result.is_err() { let _ = hold_combo(spec, false); }
+        result
+    } else {
+        let mut result = unsafe { post_keyboard_event(code, false, flags) };
+        active = flags;
+        for &(flag, key) in modifiers.iter().rev() {
+            active &= !flag;
+            result = result.and(unsafe { post_keyboard_event(key, false, active) });
+        }
+        result
+    }
+}
+
+pub fn send_actions(key: &str, actions: Vec<Action>) {
+    if let Ok(tx) = PLAYBACK_TX.read() {
+        if let Some(tx) = tx.as_ref() {
+            let _ = tx.send((key.to_owned(), actions));
+        }
+    }
+}
+
+pub fn regular_actions(key: &str) -> Vec<Action> {
+    let Ok(global) = GLOBAL_BINDINGS.read() else { return vec![] };
+    let Some(bindings) = global.as_ref() else { return vec![] };
+    let Ok(map) = bindings.read() else { return vec![] };
+    map.get(key).filter(|b| b.enabled).map(|b| b.actions.clone()).unwrap_or_default()
+}

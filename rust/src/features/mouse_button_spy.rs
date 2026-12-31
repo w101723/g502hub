@@ -5,6 +5,7 @@
 //! 异步 function 0 的前两个参数是大端 16 位按键位图，最低位对应槽位 1。
 
 pub mod capture;
+mod buttons;
 
 use crate::device::G502Device;
 use crate::hidpp::{HidppError, LONG_LEN, LONG_REPORT, SHORT_REPORT};
@@ -109,12 +110,17 @@ fn changed_buttons(previous: u16, current: u16, count: u8) -> Vec<(u32, bool)> {
 }
 
 fn listen(dev: HidDevice, stop: Arc<AtomicBool>, dev_index: u8, feature_index: u8, count: u8) {
+    let mut keys = buttons::Buttons::default();
     let mut previous = 0u16;
     let mut failures = 0u8;
     while !stop.load(Ordering::Acquire) {
         let should_sleep = objc2::rc::autoreleasepool(|_| {
             let mut buf = [0u8; LONG_LEN];
-            match dev.read_timeout(&mut buf, 200) {
+            let read = dev.read_timeout(&mut buf, keys.timeout());
+            if !capture::active() || stop.load(Ordering::Acquire) { keys.cancel(); }
+            else { keys.tick(); }
+            if stop.load(Ordering::Acquire) { return false; }
+            match read {
                 Ok(0) => false,
                 Ok(n) => {
                     failures = 0;
@@ -138,7 +144,7 @@ fn listen(dev: HidDevice, stop: Arc<AtomicBool>, dev_index: u8, feature_index: u
                                 if is_down { "down" } else { "up" }
                             ));
                         }
-                        if is_gkey {
+                        if is_gkey && !keys.edge(button, is_down, is_recording) {
                             let _ = crate::macro_engine::handle_device_button(button, is_down);
                         }
                     }

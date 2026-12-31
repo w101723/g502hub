@@ -312,6 +312,7 @@ impl App {
             Some(OnboardMode::Host) => "主机控制",
             None => "未知",
         };
+        crate::panel::PopoverPanel::sync_rate();
         crate::panel::PopoverPanel::sync_status(&battery_str, mode_str, snap.dpi);
 
         let cfg = config::load().unwrap_or_else(|_| self.cfg.clone());
@@ -714,6 +715,26 @@ impl Core {
             ("panel", "open") => {
                 crate::panel::PopoverPanel::request_show();
             }
+            ("temporary-dpi", arg) => {
+                if let Err(e) = controller::temporary_dpi(arg.parse().ok()) {
+                    crate::macro_engine::mlog(&format!("临时 DPI: {e}"));
+                }
+            }
+            ("rate", v) => {
+                if let Ok(hz) = v.parse::<u16>() {
+                    let result = crate::device::get_conn(1).and_then(|dev| {
+                        controller::with_device_lock(|| crate::features::rate::access(&dev, Some(hz)))
+                    });
+                    match result {
+                        Ok(actual) => {
+                            if let Err(e) = config::update(|c| c.rate_hz = Some(actual)) {
+                                self.notify(&format!("报告率保存失败: {e}"));
+                            }
+                        }
+                        Err(e) => self.notify(&format!("报告率设置失败: {e}")),
+                    }
+                }
+            }
             ("dpi", v) => {
                 if let Ok(val) = v.parse::<u16>() {
                     let r = crate::device::get_conn(2)
@@ -770,6 +791,7 @@ impl Core {
             }
             ("led", arg) => self.handle_led_menu(arg),
             ("mode", "toggle") => {
+                let _ = controller::temporary_dpi(None);
                 let current = self.state.lock().ok().and_then(|st| st.snap.mode);
                 let target = if current == Some(OnboardMode::Host) {
                     OnboardMode::Onboard
@@ -966,6 +988,7 @@ impl Core {
             }
             ("app", "quit") => {
                 QUIT.store(true, Ordering::Release);
+                let _ = controller::temporary_dpi(None);
                 if let Ok(dev) = crate::device::get_conn(0) {
                     let _ = controller::with_device_lock(|| {
                         if capture::pending() {
@@ -1362,7 +1385,8 @@ pub fn run() -> Result<()> {
     })));
     crate::macro_engine::set_global_tap(tap.clone());
 
-    let should_start_macros = cfg.macro_engine_enabled && cfg.macros.values().any(|m| m.enabled);
+    let should_start_macros = cfg.macro_engine_enabled && (cfg.macros.values().any(|m| m.enabled)
+        || (cfg.hardware_capture && !cfg.buttons.is_empty()) || !cfg.applications.is_empty());
     if should_start_macros {
         let granted = accessibility_granted(false);
         let input_granted = input_monitoring_granted(false);

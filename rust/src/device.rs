@@ -46,6 +46,7 @@ static CONN: std::sync::Mutex<Option<std::sync::Arc<G502Device>>> = std::sync::M
 /// 获取(或建立)持久设备连接,跨线程复用,避免每次操作重新枚举。
 /// retries>0 时鼠标休眠会重试等待唤醒。
 pub fn invalidate_connection() {
+    crate::features::rate::clear();
     crate::features::mouse_button_spy::stop_local();
     if let Ok(mut conn) = CONN.lock() {
         *conn = None;
@@ -142,7 +143,7 @@ impl G502Device {
             .collect();
         let wired: Vec<&InterfaceInfo> = interfaces
             .iter()
-            .filter(|d| !RECEIVER_PIDS.contains(&d.pid))
+            .filter(|d| d.pid == 0xc08d)
             .collect();
 
         let mut notes: Vec<String> = Vec::new();
@@ -165,7 +166,7 @@ impl G502Device {
                 };
                 for idx in targets {
                     let (online, note) = probe_index(&t, idx);
-                    if online {
+                    if online && (!is_receiver || is_g502_slot(&t, idx)) {
                         return Ok(G502Device {
                             transport: t,
                             mode: if is_receiver {
@@ -324,4 +325,14 @@ pub fn describe(dev: &G502Device) -> String {
         dev.mode.name(),
         dev.pid
     )
+}
+
+fn is_g502_slot(t: &Transport, slot: u8) -> bool {
+    let read = || -> Option<Vec<u8>> {
+        let root = t.request(slot, 0, 0, &[0,3,0], false, 800).ok()?;
+        let index = *root.get(4)?;
+        if index == 0 { return None; }
+        t.request(slot, index, 0, &[], true, 800).ok()
+    };
+    read().is_some_and(|r| r.get(11..15) == Some(&[0x40,0x7f,0xc0,0x8d][..]))
 }

@@ -1037,13 +1037,10 @@ declare_class!(
         fn on_polling_rate_changed(&self, sender: Option<&NSSegmentedControl>) {
             if let Some(ctrl) = sender {
                 let seg = unsafe { ctrl.selectedSegment() };
-                let rate_str = match seg {
-                    0 => "125Hz (8ms)",
-                    1 => "250Hz (4ms)",
-                    2 => "500Hz (2ms)",
-                    _ => "1000Hz (1ms)",
-                };
-                eprintln!("G502 报告率已设定: {rate_str}");
+                PopoverPanel::show_rate(ctrl);
+                if let Some(hz) = crate::features::rate::HZ.get(seg as usize) {
+                    crate::menubar::dispatch_menu_action(&format!("rate:{hz}"));
+                }
             }
         }
 
@@ -1256,6 +1253,7 @@ struct PanelHolder {
     macro_rec_seq_btn: Retained<NSButton>,
     macro_rec_finish_btn: Retained<NSButton>,
     macro_rec_cancel_btn: Retained<NSButton>,
+    rate: Retained<NSSegmentedControl>,
     _dispatcher: Retained<PanelDispatcher>,
 }
 
@@ -2227,7 +2225,7 @@ impl PopoverPanel {
             )
         };
         unsafe {
-            polling_rate_control.setSelectedSegment(3); // 默认 1000Hz 电竞标准
+            Self::show_rate(&polling_rate_control);
             polling_rate_control.setSegmentStyle(NSSegmentStyle::Rounded);
             rate_control_row.addArrangedSubview(&polling_rate_control);
             dpi_stack.addArrangedSubview(&rate_control_row);
@@ -3007,6 +3005,7 @@ impl PopoverPanel {
             macro_rec_seq_btn,
             macro_rec_finish_btn,
             macro_rec_cancel_btn,
+            rate: polling_rate_control,
             _dispatcher: dispatcher,
         };
 
@@ -3272,6 +3271,24 @@ impl PopoverPanel {
     }
 
     /// 在主线程 pump 周期消费弹窗请求
+    fn show_rate(ctrl: &NSSegmentedControl) {
+        let (bits, current) = crate::features::rate::cached();
+        let hz = crate::features::rate::HZ;
+        unsafe {
+            ctrl.setSelectedSegment(hz.iter().position(|v| *v == current).map_or(-1, |i| i as isize));
+            for (i, v) in hz.iter().enumerate() {
+                let enabled = crate::features::rate::supported(bits, *v);
+                let _: () = msg_send![ctrl, setEnabled: enabled, forSegment: i as isize];
+            }
+        }
+    }
+
+    pub fn sync_rate() {
+        HOLDER.with(|cell| {
+            if let Some(h) = cell.borrow().as_ref() { Self::show_rate(&h.rate); }
+        });
+    }
+
     pub fn poll_open_request() {
         if OPEN_REQUEST.swap(false, Ordering::SeqCst) {
             Self::show_at(None);

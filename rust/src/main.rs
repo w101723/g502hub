@@ -29,6 +29,10 @@ struct Cli {
 enum Cmd {
     /// 设备/电量/DPI 总览
     Status,
+    /// 查询或设置 USB 报告率 (125/250/500/1000 Hz)
+    Rate { hz: Option<u16> },
+    /// 列出板载配置或切换至已启用的槽位
+    Slots { index: Option<u8> },
     /// 电量与充电状态
     Battery {
         /// JSON 输出
@@ -529,6 +533,21 @@ fn main() -> Result<()> {
     let r: Result<()> = match &cli.cmd {
         None | Some(Cmd::Menubar) => menubar::run(),
         Some(Cmd::Status) => cmd_status(),
+        Some(Cmd::Rate { hz }) => with_device(|dev| {
+            let current = features::rate::access(dev, *hz)?;
+            if hz.is_some() { config::update(|c| c.rate_hz = Some(current))?; }
+            let (bits, _) = features::rate::cached();
+            println!("当前 {current} Hz，可写档位 {:?}", features::rate::HZ.into_iter()
+                .filter(|v| features::rate::supported(bits, *v)).collect::<Vec<_>>());
+            Ok(())
+        }),
+        Some(Cmd::Slots { index }) => with_device(|dev| {
+            let (current, entries) = features::onboard::profiles(dev, *index)?;
+            for (id, enabled) in entries {
+                println!("{} {id} {}", if current == id {"*"} else {" "}, if enabled {"启用"} else {"禁用"});
+            }
+            Ok(())
+        }),
         Some(Cmd::Battery { json }) => cmd_battery(*json),
         Some(Cmd::Dpi {
             action,

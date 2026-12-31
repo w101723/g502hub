@@ -78,6 +78,10 @@ fn default_desired_mode() -> DesiredMode {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Profile {
     #[serde(default)]
+    pub macros: BTreeMap<String, MacroBinding>,
+    #[serde(default)]
+    pub rate_hz: Option<u16>,
+    #[serde(default)]
     pub dpi_levels: Vec<u16>,
     #[serde(default)]
     pub active_dpi: Option<u16>,
@@ -140,6 +144,12 @@ fn default_true() -> bool {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
+    #[serde(default)]
+    pub rate_hz: Option<u16>,
+    #[serde(default)]
+    pub applications: BTreeMap<String, String>,
+    #[serde(default)]
+    pub buttons: BTreeMap<String, ButtonRule>,
     #[serde(default = "default_desired_mode")]
     pub desired_mode: DesiredMode,
     #[serde(default)]
@@ -248,6 +258,9 @@ impl Default for Config {
             LedSpec::new("breathing", [0, 200, 255], 100, Some("2000")),
         );
         Config {
+            applications: BTreeMap::new(),
+            buttons: BTreeMap::new(),
+            rate_hz: None,
             desired_mode: DesiredMode::Host,
             desired_dpi: None,
             dpi_levels: default_dpi_levels(),
@@ -602,5 +615,27 @@ mod tests {
         let disabled_json = r#"{"macro_engine_enabled": false}"#;
         let disabled_cfg: Config = serde_json::from_str(disabled_json).unwrap();
         assert!(!disabled_cfg.macro_engine_enabled);
+    }
+}
+
+/// Extra behaviours are opt-in. Keys use mouse3..mouse10, as in macros.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ButtonRule {
+    pub g_shift: bool,
+    pub dpi_shift: Option<u16>,
+    pub hold_keys: Option<String>,
+    pub long_ms: u64,
+    pub long_press: Vec<Action>,
+    pub shifted: Vec<Action>,
+}
+
+impl ButtonRule {
+    pub fn usable(&self) -> bool {
+        let hold_count = self.g_shift as usize + self.dpi_shift.is_some() as usize
+            + self.hold_keys.is_some() as usize + (!self.long_press.is_empty()) as usize;
+        hold_count <= 1 && (hold_count == 1 || !self.shifted.is_empty())
+            && self.dpi_shift.map_or(true, |v| (100..=25600).contains(&v) && v % 50 == 0)
+            && self.hold_keys.as_ref().map_or(true, |s| crate::macro_engine::valid_hold(s))
     }
 }

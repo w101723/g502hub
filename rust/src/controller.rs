@@ -51,7 +51,11 @@ pub fn set_mode_confirmed(dev: &G502Device, mode: OnboardMode) -> Result<Onboard
             }
             let _ = mouse_button_spy::stop(dev, true);
         }
+        if mode == OnboardMode::Host {
+            mouse_button_spy::capture::remember_onboard(dev);
+        }
         let actual = set_onboard_mode(dev, mode)?;
+        let _ = crate::features::rate::access(dev, None);
         if actual == OnboardMode::Onboard {
             IndicatorLed::new(dev)?.release()?;
         } else {
@@ -90,6 +94,9 @@ fn apply_desired_state_inner(dev: &G502Device, cfg: &Config) -> Result<AppliedSt
         if desired_mode == OnboardMode::Onboard && mouse_button_spy::capture::pending() {
             mouse_button_spy::capture::restore(dev)?;
         }
+        if desired_mode == OnboardMode::Host {
+            mouse_button_spy::capture::remember_onboard(dev);
+        }
         set_onboard_mode(dev, desired_mode)?
     };
 
@@ -119,6 +126,10 @@ fn apply_desired_state_inner(dev: &G502Device, cfg: &Config) -> Result<AppliedSt
         Dpi::new(dev).and_then(|d| d.get_dpi()).ok()
     };
 
+    let wanted = if mode == OnboardMode::Host { cfg.rate_hz } else { None };
+    if let Err(e) = crate::features::rate::access(dev, wanted) {
+        crate::macro_engine::mlog(&format!("报告率未同步: {e}"));
+    }
     Ok(AppliedState { mode, dpi })
 }
 
@@ -446,4 +457,27 @@ pub fn get_live_dpi() -> Option<u16> {
         .as_ref()
         .or(guard.pending_persist.as_ref())?;
     Some(latest.dpi)
+}
+
+// A release only undoes our own temporary change on the same connection.
+// A user-selected DPI while held wins over the previous value.
+static TEMP_DPI: Mutex<Option<(String, u16, u16)>> = Mutex::new(None);
+
+pub fn temporary_dpi(target: Option<u16>) -> Result<(), HidppError> {
+    with_device_lock(|| {
+        let mut state = TEMP_DPI.lock().map_err(|_| HidppError::Io("临时 DPI 锁失败".into()))?;
+        if state.is_none() && target.is_none() { return Ok(()); }
+        let previous = state.take();
+        let dev = crate::device::get_conn(0)?;
+        if !matches!(get_onboard_mode(&dev), Some(Ok(OnboardMode::Host))) { return Ok(()); }
+        let dpi = Dpi::new(&dev)?;
+        let current = dpi.get_dpi()?;
+        if let Some(value) = target {
+            *state = Some((dev.interface_identity(),current,value));
+            dpi.set_dpi(value)?;
+        } else if let Some((id,base,temporary)) = previous {
+            if id == dev.interface_identity() && current == temporary { dpi.set_dpi(base)?; }
+        }
+        Ok(())
+    })
 }

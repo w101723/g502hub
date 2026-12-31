@@ -7,3 +7,4 @@ pub mod indicator_led;
 pub mod led;
 pub mod mouse_button_spy;
 pub mod onboard;
+pub mod rate;

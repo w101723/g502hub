@@ -125,7 +125,12 @@ fn reconcile(dev: &G502Device, mask: u16) -> Result<(), HidppError> {
     if !valid(&current) || saved.as_ref().is_some_and(|j| !j.accepts(id, current)) {
         return Err(invalid("映射异常或已由其他程序修改，拒绝覆盖"));
     }
-    let original = saved.as_ref().map_or(current, |j| j.original);
+    let known = BASELINE.lock().ok().and_then(|b| *b)
+        .filter(|(unit, _)| *unit == id).map(|(_, map)| map);
+    let original = saved.as_ref().map(|j| j.original).or(known).unwrap_or(current);
+    if original != current && saved.is_none() {
+        return Err(invalid("切换模式后映射发生变化，暂停接管"));
+    }
     let after = target(original, mask);
     if after != current {
         Journal { unit: id, original, before: current, after }.save()?;
@@ -171,12 +176,16 @@ pub fn pending() -> bool {
 
 // Called only by the menu process. A CLI read or DPI change must never arm capture.
 pub fn sync(dev: &G502Device, cfg: &config::Config) -> Result<(), HidppError> {
+    super::buttons::configure(&cfg.buttons);
     let mut mask = 0u16;
     if cfg.hardware_capture && cfg.macro_engine_enabled && macro_engine::is_tap_running()
         && cfg.desired_mode == config::DesiredMode::Host
     {
-        for key in &macro_engine::G_KEYS {
-            if cfg.macros.get(key.id).is_some_and(|m| m.enabled && !m.actions.is_empty()) {
+        for key in macro_engine::G_KEYS {
+            let bound = cfg.macros.get(key.id).is_some_and(|m| m.enabled && !m.actions.is_empty());
+            let special = cfg.buttons.get(key.id).is_some_and(|r| r.usable() &&
+                (r.g_shift || r.dpi_shift.is_some() || r.hold_keys.is_some() || !r.long_press.is_empty()));
+            if bound || special {
                 mask |= 1 << key.default_btn;
             }
         }
@@ -251,4 +260,18 @@ mod tests {
         assert!(unit(&report).is_err());
         assert!(unit(&report[..5]).is_err());
     }
+}
+
+static BASELINE: std::sync::Mutex<Option<(u32, Map)>> = std::sync::Mutex::new(None);
+
+pub fn remember_onboard(dev: &G502Device) {
+    if !matches!(get_onboard_mode(dev), Some(Ok(OnboardMode::Onboard))) { return; }
+    let read = || -> Option<(u32,Map)> {
+        let id = identity(dev).ok()?;
+        if backup(id).exists() { return None; }
+        let idx = dev.feature(FEATURE_MOUSE_BUTTON_SPY).ok()?;
+        let map = button_map(dev, idx).ok()?;
+        valid(&map).then_some((id,map))
+    };
+    if let Ok(mut baseline) = BASELINE.lock() { *baseline = read(); }
 }
