@@ -1,0 +1,22 @@
+name: macOS Rust tests
+on:
+  push:
+    branches: [feat/g502-selective-capture, main]
+    paths: ['rust/**', '.github/workflows/macos.yml']
+  pull_request:
+    paths: ['rust/**', '.github/workflows/macos.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --locked -- --test-threads=1
+      - run: cargo build --locked
