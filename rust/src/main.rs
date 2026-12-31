@@ -84,7 +84,7 @@ enum Cmd {
     },
     /// 板载/主机模式
     Onboard {
-        /// get | host | onboard
+        /// get | host | onboard | restore
         #[arg(default_value = "get")]
         action: String,
     },
@@ -450,6 +450,12 @@ fn cmd_onboard(action: &str) -> Result<()> {
                 Some(Err(e)) => bail!("读取失败: {e}"),
                 None => println!("设备不支持板载模式 feature"),
             }
+            Ok(())
+        }
+        "restore" => {
+            config::update(|cfg| cfg.hardware_capture = false)?;
+            features::mouse_button_spy::capture::restore(dev)?;
+            println!("硬件接管已关闭，当前设备没有待恢复的映射");
             Ok(())
         }
         "host" => {

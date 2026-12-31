@@ -46,6 +46,9 @@ pub fn read_mode(dev: &G502Device) -> Result<OnboardMode, HidppError> {
 pub fn set_mode_confirmed(dev: &G502Device, mode: OnboardMode) -> Result<OnboardMode, HidppError> {
     with_device_lock(|| {
         if mode == OnboardMode::Onboard {
+            if mouse_button_spy::capture::pending() {
+                mouse_button_spy::capture::restore(dev)?;
+            }
             let _ = mouse_button_spy::stop(dev, true);
         }
         let actual = set_onboard_mode(dev, mode)?;
@@ -84,6 +87,9 @@ fn apply_desired_state_inner(dev: &G502Device, cfg: &Config) -> Result<AppliedSt
     let mode = if current_mode == desired_mode {
         current_mode
     } else {
+        if desired_mode == OnboardMode::Onboard && mouse_button_spy::capture::pending() {
+            mouse_button_spy::capture::restore(dev)?;
+        }
         set_onboard_mode(dev, desired_mode)?
     };
 

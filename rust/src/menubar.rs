@@ -34,6 +34,7 @@ use std::time::{Duration, Instant};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+use crate::features::mouse_button_spy::capture;
 static QUIT: AtomicBool = AtomicBool::new(false);
 static ACTION_TX: std::sync::OnceLock<mpsc::Sender<String>> = std::sync::OnceLock::new();
 
@@ -101,6 +102,7 @@ struct App {
     macro_finish_recording: MenuItem,
     macro_cancel_recording: MenuItem,
     macro_toggle: MenuItem,
+    capture_toggle: MenuItem,
     last_recording_serial: u64,
     led_rate_items: Vec<CheckMenuItem>,
     led_bright_items: Vec<CheckMenuItem>,
@@ -235,6 +237,7 @@ impl App {
         let _ = menu.append(&self.macro_finish_recording);
         let _ = menu.append(&self.macro_cancel_recording);
         let _ = menu.append(&self.macro_toggle);
+        let _ = menu.append(&self.capture_toggle);
 
         self.ghub_item = MenuItem::with_id("ghub:quit", "G HUB: 未运行", false, None);
         let _ = menu.append(&self.ghub_item);
@@ -334,6 +337,14 @@ impl App {
             .set_enabled(matches!(phase, RecordingPhase::Sequence { .. }));
         self.macro_cancel_recording.set_enabled(recording);
         self.macro_toggle.set_enabled(!recording);
+        self.capture_toggle.set_enabled(!recording);
+        self.capture_toggle.set_text(if !cfg.hardware_capture {
+            "启用硬件按键接管（实验性）"
+        } else if capture::active() {
+            "关闭硬件按键接管（生效中）"
+        } else {
+            "关闭硬件按键接管（未生效）"
+        });
 
         if running {
             self.tap.update_bindings(cfg.macros.clone());
@@ -884,6 +895,12 @@ impl Core {
                     self.handle_recording_outcome(outcome);
                 }
             }
+            ("macro", "capture") => {
+                match config::update(|cfg| cfg.hardware_capture = !cfg.hardware_capture) {
+                    Ok(()) => self.notify("硬件接管设置已保存，将在下次设备轮询时同步"),
+                    Err(e) => self.notify(&format!("保存失败: {e}")),
+                }
+            }
             ("macro", "toggle") => {
                 crate::macro_engine::mlog("菜单/面板操作:切换宏引擎");
                 if self.tap.is_running() {
@@ -939,8 +956,14 @@ impl Core {
                 let _ = std::process::Command::new("open").arg(&path).spawn();
             }
             ("app", "quit") => {
+                QUIT.store(true, Ordering::Release);
                 if let Ok(dev) = crate::device::get_conn(0) {
                     let _ = controller::with_device_lock(|| {
+                        if capture::pending() {
+                            if let Err(e) = capture::restore(&dev) {
+                                self.notify(&format!("恢复失败，请重启鼠标: {e}"));
+                            }
+                        }
                         let _ = crate::features::mouse_button_spy::stop(&dev, true);
                         if let Ok(indicator) =
                             crate::features::indicator_led::IndicatorLed::new(&dev)
@@ -952,7 +975,7 @@ impl Core {
                 } else {
                     crate::features::mouse_button_spy::stop_local();
                 }
-                QUIT.store(true, Ordering::Relaxed);
+
             }
             _ => {}
         }
@@ -1244,6 +1267,26 @@ fn poll_loop(state: Arc<Mutex<State>>, led_sync_pending: Arc<AtomicBool>) {
             (delay, invalidate)
         });
 
+        if !should_invalidate {
+            if let Some(dev) = active.as_ref() {
+                let was_active = capture::active();
+                let result = controller::with_device_lock(|| {
+                    if QUIT.load(Ordering::Acquire) {
+                        return Ok(());
+                    }
+                    let cfg = config::load().unwrap_or_default();
+                    capture::sync(dev, &cfg)
+                });
+                if let Err(e) = result {
+                    crate::macro_engine::mlog(&format!("硬件按键接管: {e}"));
+                }
+                if was_active != capture::active() {
+                    if let Ok(mut st) = state.lock() {
+                        st.dirty = true;
+                    }
+                }
+            }
+        }
         if should_invalidate {
             invalidate_connection();
         }
@@ -1434,6 +1477,7 @@ pub fn run() -> Result<()> {
         macro_record_sequence: MenuItem::with_id("macro:record-sequence", "", true, None),
         macro_finish_recording: MenuItem::with_id("macro:finish-recording", "", false, None),
         macro_cancel_recording: MenuItem::with_id("macro:cancel-recording", "", false, None),
+        capture_toggle: MenuItem::with_id("macro:capture", "启用硬件按键接管（实验性）", true, None),
         macro_toggle: MenuItem::with_id("macro:toggle", "", true, None),
         last_recording_serial: recording_serial(),
         led_rate_items: Vec::new(),

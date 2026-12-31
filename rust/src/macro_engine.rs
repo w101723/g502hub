@@ -1822,6 +1822,9 @@ unsafe fn tap_callback_inner(
         let Some(key) = wheel_tilt_key(vertical, horizontal, continuous != 0, momentum != 0) else {
             return event;
         };
+        if get_gkey_by_id(key).is_some_and(|k| crate::features::mouse_button_spy::capture::owns(k.default_btn)) {
+            return event;
+        }
         return if queue_binding(key) {
             std::ptr::null_mut()
         } else {
@@ -1840,6 +1843,9 @@ unsafe fn tap_callback_inner(
     RAW_EVENT_VALUE_2.store(0, Ordering::Relaxed);
     RAW_EVENT_KIND.store(if is_down { 1 } else { 2 }, Ordering::Relaxed);
     RAW_EVENT_SERIAL.fetch_add(1, Ordering::Release);
+    if (0..16).contains(&button) && crate::features::mouse_button_spy::capture::owns(button as u32) {
+        return event;
+    }
     if button >= 0 && handle_device_button(button as u32, is_down) {
         std::ptr::null_mut()
     } else {
@@ -1912,7 +1918,9 @@ fn queue_binding(key: &str) -> bool {
 
     // 跨监听通道 (HID++ MouseButtonSpy 与系统 CGEventTap) 快速重复触发去重防抖 (40ms 窗口，消除双通道并行重复且支持高速连击)
     let now = std::time::Instant::now();
-    if let Ok(mut last_map_guard) = LAST_TRIGGER.lock() {
+    let exclusive = get_gkey_by_id(key)
+        .is_some_and(|k| crate::features::mouse_button_spy::capture::owns(k.default_btn));
+    if let Some(mut last_map_guard) = LAST_TRIGGER.lock().ok().filter(|_| !exclusive) {
         let map = last_map_guard.get_or_insert_with(std::collections::HashMap::new);
         if let Some(last_time) = map.get(key) {
             let elapsed = now.duration_since(*last_time);

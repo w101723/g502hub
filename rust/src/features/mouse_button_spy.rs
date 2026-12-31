@@ -4,6 +4,8 @@
 //! f0 GetButtonCount, f1 StartSpy, f2 StopSpy, f3 GetButtonMap。
 //! 异步 function 0 的前两个参数是大端 16 位按键位图，最低位对应槽位 1。
 
+pub mod capture;
+
 use crate::device::G502Device;
 use crate::hidpp::{HidppError, LONG_LEN, LONG_REPORT, SHORT_REPORT};
 use hidapi::HidDevice;
@@ -62,7 +64,7 @@ fn button_count(dev: &G502Device, feature_index: u8) -> Result<u8, HidppError> {
 }
 
 fn button_map(dev: &G502Device, feature_index: u8) -> Result<[u8; MAX_BUTTONS], HidppError> {
-    let resp = dev.request(feature_index, FUNCTION_GET_BUTTON_MAP, &[])?;
+    let resp = dev.request_long(feature_index, FUNCTION_GET_BUTTON_MAP, &[])?;
     if resp.len() < 4 + MAX_BUTTONS {
         return Err(HidppError::Io(format!(
             "MouseButtonSpy GetButtonMap 响应过短: {} 字节",
@@ -162,6 +164,7 @@ fn listen(dev: HidDevice, stop: Arc<AtomicBool>, dev_index: u8, feature_index: u
             std::thread::sleep(Duration::from_millis(100));
         }
     }
+    capture::reset();
     crate::macro_engine::mlog("MouseButtonSpy 监听线程退出");
 }
 
@@ -244,6 +247,7 @@ pub fn stop(dev: &G502Device, notify_device: bool) -> Result<(), HidppError> {
 
 /// 连接已经失效时只终止本地监听，不再向旧设备写请求。
 pub fn stop_local() {
+    capture::reset();
     let listener = listener_slot().lock().ok().and_then(|mut slot| slot.take());
     if let Some(listener) = listener {
         listener.stop();

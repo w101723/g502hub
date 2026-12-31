@@ -153,6 +153,9 @@ pub struct Config {
     /// 宏引擎全局开关（默认 true，跟随用户在界面/菜单中的启停持久化记忆）
     #[serde(default = "default_true")]
     pub macro_engine_enabled: bool,
+    /// Opt in to temporary 0x8110 slot suppression in the menu process.
+    #[serde(default)]
+    pub hardware_capture: bool,
     /// 分区灯效配置:键 primary(主要) / logo(标志)。
     #[serde(default)]
     pub led_zones: BTreeMap<String, LedSpec>,
@@ -251,6 +254,7 @@ impl Default for Config {
             profiles,
             macros,
             macro_engine_enabled: true,
+            hardware_capture: false,
             led_zones,
             battery_poll_seconds: default_poll(),
             low_battery_threshold: default_threshold(),
